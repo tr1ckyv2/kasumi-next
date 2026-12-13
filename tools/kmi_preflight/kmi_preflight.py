@@ -30,6 +30,54 @@ def is_arm64_module(info, header):
     return (objtype, machine, version, size) == (1, 183, 1, 64)  # ET_REL, EM_AARCH64
 
 
+def member_name(target):
+    return f"lkm/{target}_arm64_kasumi_lkm.ko"
+
+
+def inspect_member(archive, matches):
+    if not matches:
+        return {"status": "asset_missing", "label_match": "failed", "elf_header": "unmeasured"}
+    if len(matches) != 1:
+        return {"status": "ambiguous_asset", "label_match": "failed", "elf_header": "unmeasured"}
+    info = matches[0]
+    kind = stat.S_IFMT(info.external_attr >> 16)
+    valid = False
+    if not info.is_dir() and kind in (0, stat.S_IFREG):
+        with archive.open(info) as module:
+            valid = is_arm64_module(info, module.read(64))
+    return {"status": "candidate_found" if valid else "invalid_elf_header",
+            "label_match": "passed", "elf_header": "passed" if valid else "failed"}
+
+
+def inspect_matrix(package):
+    targets = sorted(TARGETS)
+    entries = {member_name(target): [] for target in targets}
+    with ZipFile(package) as archive:
+        for info in archive.infolist():
+            if info.filename in entries:
+                entries[info.filename].append(info)
+        rows = []
+        for target in targets:
+            member = member_name(target)
+            matches = entries[member]
+            rows.append(dict(kernel_kmi=target, expected_member=member,
+                             matching_members=len(matches), **inspect_member(archive, matches)))
+    counts = {status: 0 for status in ("candidate_found", "asset_missing",
+                                      "ambiguous_asset", "invalid_elf_header")}
+    for row in rows:
+        counts[row["status"]] += 1
+    return {
+        "schema": 1,
+        "kind": "kasumi-kmi-package-matrix",
+        "status": "matrix_complete" if counts["candidate_found"] == len(targets)
+        else "matrix_incomplete",
+        "generation_compatibility": "unmeasured",
+        "runtime_load": "unmeasured",
+        "counts": counts,
+        "targets": rows,
+    }
+
+
 def inspect(package, release, machine):
     result = {
         "schema": 1,
@@ -50,34 +98,34 @@ def inspect(package, release, machine):
         return dict(result, status="unsupported_architecture")
     if target not in TARGETS:
         return dict(result, status="unsupported_kmi_target")
-    member = f"lkm/{target}_arm64_kasumi_lkm.ko"
+    member = member_name(target)
     result["expected_member"] = member
     with ZipFile(package) as archive:
         matches = [info for info in archive.infolist() if info.filename == member]
-        if not matches:
-            return dict(result, status="asset_missing", label_match="failed")
-        if len(matches) != 1:
-            return dict(result, status="ambiguous_asset", label_match="failed")
-        result["label_match"] = "passed"
-        with archive.open(matches[0]) as module:
-            valid = is_arm64_module(matches[0], module.read(64))
-    return dict(result, status="candidate_found" if valid else "invalid_elf_header",
-                elf_header="passed" if valid else "failed")
+        result.update(inspect_member(archive, matches))
+    return result
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--package", type=Path, required=True, help="Kasumi Next LKM ZIP")
-    p.add_argument("--kernel-release", required=True, help="target device uname -r")
-    p.add_argument("--machine", required=True, help="target device uname -m")
+    p.add_argument("--matrix-only", action="store_true", help="check all published KMI ZIP members")
+    p.add_argument("--kernel-release", help="target device uname -r")
+    p.add_argument("--machine", help="target device uname -m")
     args = p.parse_args()
+    if args.matrix_only:
+        if args.kernel_release is not None or args.machine is not None:
+            p.error("--matrix-only cannot be combined with --kernel-release or --machine")
+    elif args.kernel_release is None or args.machine is None:
+        p.error("--kernel-release and --machine are required without --matrix-only")
     try:
-        result = inspect(args.package, args.kernel_release, args.machine)
+        result = (inspect_matrix(args.package) if args.matrix_only
+                  else inspect(args.package, args.kernel_release, args.machine))
     except (OSError, BadZipFile, RuntimeError, NotImplementedError):
         print("Cannot read the supplied ZIP or module entry.", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2))
-    return 0 if result["status"] == "candidate_found" else 1
+    return 0 if result["status"] in {"candidate_found", "matrix_complete"} else 1
 
 
 if __name__ == "__main__":

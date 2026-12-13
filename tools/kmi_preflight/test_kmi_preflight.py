@@ -1,13 +1,17 @@
 import io
+import json
 import re
 import stat
 import struct
+import subprocess
+import sys
 import unittest
 import warnings
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
 
-from kmi_preflight import TARGETS, inspect
+from kmi_preflight import TARGETS, inspect, inspect_matrix, member_name
 
 NAME = "lkm/android16-6.12_arm64_kasumi_lkm.ko"
 KERNEL = "6.12.97-android16-7-g49288a0ab172-dirty-4k"
@@ -61,6 +65,70 @@ class PreflightTest(unittest.TestCase):
         info.external_attr = (stat.S_IFLNK | 0o777) << 16
         self.assertEqual(inspect(archive((info, elf())), KERNEL, "arm64")["status"],
                          "invalid_elf_header")
+
+    def test_complete_matrix_has_all_targets_in_stable_order(self):
+        entries = [(member_name(target), elf()) for target in sorted(TARGETS, reverse=True)]
+        entries += [("lkm/unrelated.ko", b"unrelated")]
+        report = inspect_matrix(archive(*entries))
+        self.assertEqual(report["status"], "matrix_complete")
+        self.assertEqual(report["runtime_load"], "unmeasured")
+        self.assertEqual(report["generation_compatibility"], "unmeasured")
+        self.assertEqual(report["counts"], dict(candidate_found=8, asset_missing=0,
+                                                ambiguous_asset=0, invalid_elf_header=0))
+        self.assertEqual([row["kernel_kmi"] for row in report["targets"]], sorted(TARGETS))
+        for row in report["targets"]:
+            self.assertEqual(row["matching_members"], 1)
+            self.assertEqual(row["expected_member"], member_name(row["kernel_kmi"]))
+            self.assertEqual(row["status"], "candidate_found")
+
+    def test_matrix_distinguishes_missing_duplicate_wrong_elf_and_symlink(self):
+        wrong = member_name("android12-5.10")
+        link = ZipInfo(member_name("android13-5.10"))
+        link.create_system = 3
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        duplicate = member_name("android17-6.18")
+        report = inspect_matrix(archive((NAME, elf()), (wrong, elf(62)), (link, elf()),
+                                        (duplicate, elf()), (duplicate, b"bad"),
+                                        ("wrong/path/" + member_name("android13-5.15"), elf())))
+        self.assertEqual(report["status"], "matrix_incomplete")
+        self.assertEqual(report["counts"], dict(candidate_found=1, asset_missing=4,
+                                                ambiguous_asset=1, invalid_elf_header=2))
+        rows = {row["kernel_kmi"]: row for row in report["targets"]}
+        self.assertEqual(rows["android17-6.18"]["matching_members"], 2)
+        self.assertEqual(rows["android17-6.18"]["elf_header"], "unmeasured")
+        self.assertEqual(rows["android15-6.6"]["matching_members"], 0)
+        self.assertEqual(rows["android15-6.6"]["elf_header"], "unmeasured")
+        self.assertEqual(rows["android12-5.10"]["elf_header"], "failed")
+        self.assertEqual(rows["android13-5.10"]["elf_header"], "failed")
+
+    def test_matrix_and_device_cli_contracts(self):
+        with TemporaryDirectory() as tmp:
+            package = Path(tmp) / "test.zip"
+            script = Path(__file__).with_name("kmi_preflight.py")
+
+            def invoke(*args):
+                return subprocess.run([sys.executable, str(script), "--package", str(package),
+                                       *args], capture_output=True, text=True, check=False)
+
+            complete = archive(*[(member_name(target), elf()) for target in TARGETS])
+            package.write_bytes(complete.getvalue())
+            result = invoke("--matrix-only")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout)["status"], "matrix_complete")
+            package.write_bytes(archive((NAME, elf())).getvalue())
+            result = invoke("--matrix-only")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stdout)["status"], "matrix_incomplete")
+            result = invoke("--kernel-release", KERNEL, "--machine", "aarch64")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout)["status"], "candidate_found")
+            for args in [(), ("--kernel-release", KERNEL), ("--matrix-only", "--machine", "arm64")]:
+                self.assertEqual(invoke(*args).returncode, 2)
+            package.write_bytes(b"not a ZIP")
+            result = invoke("--matrix-only")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Cannot read", result.stderr)
+            self.assertEqual(result.stdout, "")
 
     def test_matches_published_matrix(self):
         repo = Path(__file__).resolve().parents[2]

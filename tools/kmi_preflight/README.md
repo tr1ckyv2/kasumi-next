@@ -21,4 +21,24 @@ reported for reference: the current asset filename does not encode it.
 - Exit status: `0` candidate found, `1` no candidate, `2` invalid input or
   unreadable archive.
 
+## Check all published targets
+
+To audit a multi-target ZIP without device information:
+
+```sh
+python3 tools/kmi_preflight/kmi_preflight.py --package kasumi-lkm.zip --matrix-only
+```
+
+The report lists all eight published KMI targets in sorted order, even when
+they are missing. Each row gives the exact expected path, the number of matches
+and one of `candidate_found`, `asset_missing`, `ambiguous_asset`, or
+`invalid_elf_header`. Unrelated ZIP entries do not count. A valid header does
+not verify the rest of the file, signature, generation, or runtime loading.
+Missing and duplicate entries have no ELF verdict; runtime loading and
+generation compatibility remain unmeasured throughout.
+
+Exit status: `0` if all eight candidates pass the header check, `1` if any
+target is missing, ambiguous, or invalid, and `2` for unreadable input. Do
+not combine `--matrix-only` with device arguments.
+
 Run the synthetic tests with `python3 -m unittest discover -s tools/kmi_preflight`.
