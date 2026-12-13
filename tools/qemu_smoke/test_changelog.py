@@ -22,6 +22,14 @@ class BaselineSelectionTest(unittest.TestCase):
         self.assertEqual("".join(parts), msg)
         self.assertTrue(all(len(p.encode("utf-16-le")) // 2 <= 3600 for p in parts))
 
+    def test_legacy_branch_is_explicit(self):
+        good, head = "a" * 40, "b" * 40
+        rows = [run(1, good, branch="former")]
+        allowed = lambda candidate, tip: candidate == good and tip == head
+        self.assertIsNone(select_baseline(rows, "main", 2, head, allowed))
+        self.assertEqual(select_baseline(rows, "main", 2, head, allowed, "former"),
+                         (good, "successful run #1"))
+
     def test_no_predecessor_uses_caller_fallback(self):
         self.assertIsNone(select_baseline([], "test", 1, "c" * 40, lambda *_: False))
 

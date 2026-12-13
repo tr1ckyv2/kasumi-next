@@ -25,8 +25,8 @@ def chunks(text, limit=3600):
 
 def main():
     if (os.environ.get("GITHUB_REPOSITORY", "").lower() != "tr1ckyv2/kasumi-next"
-            or os.environ.get("GITHUB_REF") != "refs/heads/test/arm64-qemu-smoke"):
-        raise SystemExit("Only the Kasumi Next QEMU test branch may send this text.")
+            or os.environ.get("GITHUB_REF") != "refs/heads/main"):
+        raise SystemExit("Only the Kasumi Next QEMU workflow on main may send this text.")
     bot = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat = os.environ.get("TELEGRAM_CHAT_ID", "")
     thread = os.environ.get("KPM_MESSAGE_THREAD_ID", "")

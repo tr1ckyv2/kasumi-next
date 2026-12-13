@@ -19,9 +19,9 @@ def ancestor(candidate, head):
     return result.returncode == 0
 
 
-def select_baseline(runs, branch, number, head, is_ancestor):
+def select_baseline(runs, branch, number, head, is_ancestor, prior_branch=None):
     candidates = (run for run in runs
-                  if run.get("head_branch") == branch and run.get("conclusion") == "success"
+                  if run.get("head_branch") in ({branch, prior_branch} - {None}) and run.get("conclusion") == "success"
                   and run.get("event") in ("push", "workflow_dispatch")
                   and type(run.get("run_number")) is int and run["run_number"] < number
                   and SHA.fullmatch(run.get("head_sha") or ""))
@@ -38,12 +38,13 @@ def main():
     p.add_argument("--branch", required=True)
     p.add_argument("--run-number", type=int, required=True)
     p.add_argument("--default-ref", default="origin/main")
+    p.add_argument("--prior-branch", help="previous QEMU branch during a migration")
     p.add_argument("--output", type=Path, default=Path("qemu-changelog.txt"))
     p.add_argument("--github-output", type=Path)
     args = p.parse_args()
     head = git("rev-parse", "HEAD")
     records = json.loads(args.runs.read_text(encoding="utf-8"))["workflow_runs"]
-    base, note = select_baseline(records, args.branch, args.run_number, head, ancestor) or (
+    base, note = select_baseline(records, args.branch, args.run_number, head, ancestor, args.prior_branch) or (
         git("merge-base", args.default_ref, head),
         f"merge base with {args.default_ref}; no prior successful ancestor in run history",
     )

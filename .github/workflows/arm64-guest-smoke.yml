@@ -1,11 +1,6 @@
 name: ARM64 guest smoke
 on:
-  push:
-    branches: [test/arm64-qemu-smoke]
-    paths:
-      - 'tools/qemu_smoke/**'
-      - '.github/workflows/arm64-guest-smoke.yml'
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -56,7 +51,7 @@ jobs:
   changelog:
     name: QEMU test changelog
     needs: smoke
-    if: github.repository == 'tr1ckyv2/kasumi-next' && github.ref == 'refs/heads/test/arm64-qemu-smoke' && github.run_attempt == 1
+    if: github.repository == 'tr1ckyv2/kasumi-next' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -69,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           repo_path="repos/$GITHUB_REPOSITORY/actions"
-          gh api --method GET "$repo_path/workflows/arm64-guest-smoke.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -F per_page=100 > workflow-runs.json
+          gh api --method GET "$repo_path/workflows/arm64-guest-smoke.yml/runs" -f status=success -F per_page=100 > workflow-runs.json
           : > confirmed.ndjson
           while IFS= read -r run; do
             id=$(jq -r '.id' <<< "$run")
@@ -80,12 +75,12 @@ jobs:
               printf '%s\n' "$run" >> confirmed.ndjson
               break
             fi
-          done < <(jq -c --argjson current "$GITHUB_RUN_NUMBER" '[.workflow_runs[] | select(.run_number < $current and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.run_number) | reverse[]' workflow-runs.json)
+          done < <(jq -c --argjson current "$GITHUB_RUN_NUMBER" '[.workflow_runs[] | select((.head_branch == "main" or .head_branch == "test/arm64-qemu-smoke") and .run_number < $current and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.run_number) | reverse[]' workflow-runs.json)
           jq -s '{workflow_runs: .}' confirmed.ndjson > confirmed.json
       - name: Write QEMU commit range
         id: render
         run: |
-          python3 tools/qemu_smoke/render_changelog.py --runs confirmed.json --branch "$GITHUB_REF_NAME" --run-number "$GITHUB_RUN_NUMBER" --github-output "$GITHUB_OUTPUT"
+          python3 tools/qemu_smoke/render_changelog.py --runs confirmed.json --branch "$GITHUB_REF_NAME" --run-number "$GITHUB_RUN_NUMBER" --prior-branch test/arm64-qemu-smoke --default-ref 3b260bb03632f8ea027a4caecebdf15930442ea4 --github-output "$GITHUB_OUTPUT"
       - name: Archive QEMU changelog
         uses: actions/upload-artifact@v6
         with:
