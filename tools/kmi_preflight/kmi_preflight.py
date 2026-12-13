@@ -11,6 +11,8 @@ import sys
 import zlib
 from zipfile import BadZipFile, ZipFile
 
+from elf_modinfo import read_modinfo
+
 MAX_VERIFIED_MEMBER_BYTES = 16 * 1024 * 1024
 CRC_CHUNK = 64 * 1024
 MAX_HASHED_PACKAGE_BYTES = 256 * 1024 * 1024
@@ -84,7 +86,29 @@ def inspect_member_crc(archive, matches):
     return dict(result, status="candidate_found", crc_integrity="passed")
 
 
-def inspect_matrix(package, verify_crc=False):
+
+def inspect_entry(archive, matches, verify_crc, inspect_modinfo):
+    result = inspect_member(archive, matches, verify_crc)
+    if not inspect_modinfo:
+        return result
+    if result["status"] != "candidate_found":
+        return dict(result, modinfo_state="unmeasured")
+    info = matches[0]
+    if info.file_size > MAX_VERIFIED_MEMBER_BYTES:
+        return dict(result, modinfo_state="size_limit")
+    try:
+        with archive.open(info) as module:
+            blob = module.read(MAX_VERIFIED_MEMBER_BYTES + 1)
+    except (OSError, BadZipFile, EOFError, RuntimeError, NotImplementedError, zlib.error):
+        return dict(result, modinfo_state="unreadable")
+    state, fields = read_modinfo(blob)
+    report = dict(result, modinfo_state=state)
+    if fields:
+        report["modinfo"] = fields
+    return report
+
+
+def inspect_matrix(package, verify_crc=False, inspect_modinfo=False):
     targets = sorted(TARGETS)
     entries = {member_name(target): [] for target in targets}
     with ZipFile(package) as archive:
@@ -97,7 +121,7 @@ def inspect_matrix(package, verify_crc=False):
             matches = entries[member]
             rows.append(dict(kernel_kmi=target, expected_member=member,
                              matching_members=len(matches),
-                             **inspect_member(archive, matches, verify_crc)))
+                             **inspect_entry(archive, matches, verify_crc, inspect_modinfo)))
     counts = {status: 0 for status in ("candidate_found", "asset_missing",
                                       "ambiguous_asset", "invalid_elf_header")}
     if verify_crc:
@@ -116,7 +140,7 @@ def inspect_matrix(package, verify_crc=False):
     }
 
 
-def inspect(package, release, machine, verify_crc=False):
+def inspect(package, release, machine, verify_crc=False, inspect_modinfo=False):
     result = {
         "schema": 1,
         "label_match": "unmeasured",
@@ -129,6 +153,8 @@ def inspect(package, release, machine, verify_crc=False):
     }
     if verify_crc:
         result["crc_integrity"] = "unmeasured"
+    if inspect_modinfo:
+        result["modinfo_state"] = "unmeasured"
     match = RELEASE.fullmatch(release.strip())
     if not match:
         return dict(result, status="unrecognized_kernel_release")
@@ -142,7 +168,7 @@ def inspect(package, release, machine, verify_crc=False):
     result["expected_member"] = member
     with ZipFile(package) as archive:
         matches = [info for info in archive.infolist() if info.filename == member]
-        result.update(inspect_member(archive, matches, verify_crc))
+        result.update(inspect_entry(archive, matches, verify_crc, inspect_modinfo))
     return result
 
 
@@ -173,6 +199,8 @@ def main():
     p.add_argument("--machine", help="target device uname -m")
     p.add_argument("--verify-crc", action="store_true",
                    help="read eligible ZIP members to EOF and verify stored CRC")
+    p.add_argument("--inspect-modinfo", action="store_true",
+                   help="read allowlisted module metadata without loading a module")
     p.add_argument("--expected-sha256", help="trusted 64-digit SHA-256 of the entire ZIP")
     args = p.parse_args()
     if args.expected_sha256 is not None and not SHA256_PATTERN.fullmatch(args.expected_sha256):
@@ -185,8 +213,9 @@ def main():
     try:
         def inspect_zip(package):
             if args.matrix_only:
-                return inspect_matrix(package, args.verify_crc)
-            return inspect(package, args.kernel_release, args.machine, args.verify_crc)
+                return inspect_matrix(package, args.verify_crc, args.inspect_modinfo)
+            return inspect(package, args.kernel_release, args.machine, args.verify_crc,
+                           args.inspect_modinfo)
 
         result = (check_package_sha256(args.package, args.expected_sha256, inspect_zip)
                   if args.expected_sha256 is not None else inspect_zip(args.package))

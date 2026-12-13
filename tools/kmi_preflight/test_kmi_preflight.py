@@ -191,5 +191,41 @@ class PackageSha256Test(unittest.TestCase):
             self.assertIn("64 hexadecimal digits", malformed.stderr)
 
 
+def synthetic_modinfo(data):
+    names = b"\0.shstrtab\0.modinfo\0"
+    header = bytearray(elf())
+    section_start = len(header) + len(names) + len(data)
+    struct.pack_into("<Q", header, 40, section_start)
+    struct.pack_into("<HHH", header, 58, 64, 3, 1)
+    def section(name, kind, start, size):
+        return struct.pack("<IIQQQQIIQQ", name, kind, 0, 0, start, size, 0, 0, 1, 0)
+    return (bytes(header) + names + data + bytes(64)
+            + section(1, 3, len(header), len(names))
+            + section(11, 1, len(header) + len(names), len(data)))
+
+
+class ModinfoTest(unittest.TestCase):
+    def test_reads_allowlisted_fields_and_does_not_certify_device(self):
+        body = synthetic_modinfo(b"name=kasumi_lkm\0vermagic=6.12.97 SMP modversions \0"
+                                 b"license=GPL\0unrelated=sensitive-fixture\0")
+        result = inspect(archive((NAME, body)), KERNEL, "arm64", inspect_modinfo=True)
+        self.assertEqual(result["modinfo_state"], "observed")
+        self.assertEqual(result["modinfo"], {"name": "kasumi_lkm",
+                                              "vermagic": "6.12.97 SMP modversions", "license": "GPL"})
+        self.assertEqual(result["runtime_load"], "unmeasured")
+        self.assertNotIn("modinfo", inspect(archive((NAME, body)), KERNEL, "arm64"))
+
+    def test_missing_invalid_and_matrix_ambiguity_are_distinct(self):
+        result = inspect(archive((NAME, elf())), KERNEL, "arm64", inspect_modinfo=True)
+        self.assertEqual(result["modinfo_state"], "missing")
+        body = synthetic_modinfo(b"name=first\0name=second\0")
+        result = inspect(archive((NAME, body)), KERNEL, "arm64", inspect_modinfo=True)
+        self.assertEqual(result["modinfo_state"], "malformed")
+        self.assertNotIn("modinfo", result)
+        matrix = inspect_matrix(archive((NAME, body), (NAME, body)), inspect_modinfo=True)
+        row = next(item for item in matrix["targets"] if item["expected_member"] == NAME)
+        self.assertEqual((row["status"], row["modinfo_state"]), ("ambiguous_asset", "unmeasured"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -62,3 +62,13 @@ A mismatch stops before ZIP parsing and exits 1. A malformed digest exits 2.
 The structured report distinguishes a matching checksum from CRC, ELF header,
 and unmeasured device compatibility. Keep the input file unchanged while
 checking it; matching a supplied digest is not a signature verification.
+
+## Inspect module metadata without loading
+
+Add `--inspect-modinfo` to either mode to read only `name`, `version`,
+`vermagic`, and `license` if present in the ELF `.modinfo` section.
+Missing, unsupported, unreadable, and malformed metadata have distinct states.
+The 16 MiB member limit applies. No extraction or use of modinfo contents as
+commands occurs. A displayed vermagic string is evidence from the ZIP, not
+a guarantee of symbol compatibility, a matching KMI generation, or loading.
+This supplemental field does not change the existing candidate exit status.
