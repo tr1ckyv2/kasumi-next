@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import re
@@ -164,6 +165,30 @@ class ArchiveCrcTest(unittest.TestCase):
             result = inspect_member_crc(z, [info])
         self.assertEqual(result["status"], "asset_size_limit")
         self.assertEqual(result["crc_integrity"], "unmeasured")
+
+
+class PackageSha256Test(unittest.TestCase):
+    def test_cli_accepts_match_and_refuses_to_parse_mismatch(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fixture.zip"
+            data = archive((NAME, elf())).getvalue()
+            path.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            cmd = [sys.executable, str(Path(__file__).with_name("kmi_preflight.py")),
+                   "--package", str(path), "--kernel-release", KERNEL, "--machine", "arm64",
+                   "--expected-sha256"]
+            good = subprocess.run(cmd + [digest.upper()], capture_output=True, text=True)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(json.loads(good.stdout)["package_sha256_check"], "passed")
+            path.write_bytes(b"not even a zip")
+            bad = subprocess.run(cmd + [digest], capture_output=True, text=True)
+            self.assertEqual(bad.returncode, 1)
+            report = json.loads(bad.stdout)
+            self.assertEqual(report["status"], "package_sha256_mismatch")
+            self.assertNotIn("elf_header", report)
+            malformed = subprocess.run(cmd + ["too short"], capture_output=True, text=True)
+            self.assertEqual(malformed.returncode, 2)
+            self.assertIn("64 hexadecimal digits", malformed.stderr)
 
 
 if __name__ == "__main__":

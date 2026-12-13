@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only Kasumi Next package check. No extraction, root, or module loading."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -12,6 +13,8 @@ from zipfile import BadZipFile, ZipFile
 
 MAX_VERIFIED_MEMBER_BYTES = 16 * 1024 * 1024
 CRC_CHUNK = 64 * 1024
+MAX_HASHED_PACKAGE_BYTES = 256 * 1024 * 1024
+SHA256_PATTERN = re.compile(r"[0-9a-fA-F]{64}")
 TARGETS = {
     "android12-5.10", "android13-5.10", "android13-5.15", "android14-5.15",
     "android14-6.1", "android15-6.6", "android16-6.12", "android17-6.18",
@@ -143,6 +146,25 @@ def inspect(package, release, machine, verify_crc=False):
     return result
 
 
+def check_package_sha256(package, expected, inspect_zip):
+    """Check a stable file and inspect the same open file if verification passes."""
+    digest = hashlib.sha256()
+    total = 0
+    with package.open("rb") as source:
+        while chunk := source.read(CRC_CHUNK):
+            total += len(chunk)
+            if total > MAX_HASHED_PACKAGE_BYTES:
+                return {"schema": 1, "status": "package_sha256_size_limit",
+                        "package_sha256_check": "unmeasured", "runtime_load": "unmeasured"}
+            digest.update(chunk)
+        actual = digest.hexdigest()
+        if actual != expected.lower():
+            return {"schema": 1, "status": "package_sha256_mismatch", "package_sha256": actual,
+                    "package_sha256_check": "failed", "runtime_load": "unmeasured"}
+        source.seek(0)
+        return dict(inspect_zip(source), package_sha256=actual, package_sha256_check="passed")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--package", type=Path, required=True, help="Kasumi Next LKM ZIP")
@@ -151,15 +173,23 @@ def main():
     p.add_argument("--machine", help="target device uname -m")
     p.add_argument("--verify-crc", action="store_true",
                    help="read eligible ZIP members to EOF and verify stored CRC")
+    p.add_argument("--expected-sha256", help="trusted 64-digit SHA-256 of the entire ZIP")
     args = p.parse_args()
+    if args.expected_sha256 is not None and not SHA256_PATTERN.fullmatch(args.expected_sha256):
+        p.error("--expected-sha256 must be exactly 64 hexadecimal digits")
     if args.matrix_only:
         if args.kernel_release is not None or args.machine is not None:
             p.error("--matrix-only cannot be combined with --kernel-release or --machine")
     elif args.kernel_release is None or args.machine is None:
         p.error("--kernel-release and --machine are required without --matrix-only")
     try:
-        result = (inspect_matrix(args.package, args.verify_crc) if args.matrix_only
-                  else inspect(args.package, args.kernel_release, args.machine, args.verify_crc))
+        def inspect_zip(package):
+            if args.matrix_only:
+                return inspect_matrix(package, args.verify_crc)
+            return inspect(package, args.kernel_release, args.machine, args.verify_crc)
+
+        result = (check_package_sha256(args.package, args.expected_sha256, inspect_zip)
+                  if args.expected_sha256 is not None else inspect_zip(args.package))
     except (OSError, BadZipFile, RuntimeError, NotImplementedError):
         print("Cannot read the supplied ZIP or module entry.", file=sys.stderr)
         return 2

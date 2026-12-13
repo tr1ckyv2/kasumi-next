@@ -52,3 +52,13 @@ Corrupt members are listed separately in matrix mode; no files are extracted.
 A passing CRC detects storage corruption, not authenticity, kernel compatibility,
 or successful loading. Device mode still exits 1 for a failed check, and matrix
 mode exits 1 if any expected target cannot be checked successfully.
+
+## Compare the entire ZIP against a trusted checksum
+
+Pass `--expected-sha256 <64-hex-digits>` with either device or matrix mode.
+Use a digest obtained from a trusted source independently of the ZIP. This
+checks the entire archive (up to 256 MiB), not just the selected member.
+A mismatch stops before ZIP parsing and exits 1. A malformed digest exits 2.
+The structured report distinguishes a matching checksum from CRC, ELF header,
+and unmeasured device compatibility. Keep the input file unchanged while
+checking it; matching a supplied digest is not a signature verification.
