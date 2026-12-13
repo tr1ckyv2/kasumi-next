@@ -33,6 +33,10 @@ jobs:
         run: |
           python3 tools/qemu_smoke/qemu_smoke.py --kernel "$RUNNER_TEMP/guest-kernel" \
             --busybox "$(command -v busybox)" --log qemu-smoke.log
+      - name: Summarize guest wall time
+        run: |
+          python3 tools/qemu_smoke/summarize_timings.py --label ubuntu-24.04-arm-stock-tcg \
+            --output qemu-timings.json qemu-smoke.json
       - name: Save serial output and health report
         if: always()
         uses: actions/upload-artifact@v6
@@ -41,4 +45,5 @@ jobs:
           path: |
             qemu-smoke.log
             qemu-smoke.json
+            qemu-timings.json
           if-no-files-found: ignore

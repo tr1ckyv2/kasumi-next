@@ -40,3 +40,17 @@ paths or raw serial text; that text remains in the separate log. The reported
 `qemu_wall_ms` is the host elapsed time for the entire guest run, including
 boot and shutdown. It is **not** a Kasumi latency or Android performance
 measurement.
+
+## Compare repeated runs
+
+Group reports from the same host type, stock kernel, QEMU version and VM settings.
+The label documents the group; the tool cannot verify those conditions.
+
+```sh
+python3 tools/qemu_smoke/summarize_timings.py --label arm64-stock-ubuntu runs/*/qemu-smoke.json
+```
+
+p50 is the median successful wall time. p95 uses the nearest rank and stays
+unreported until there are at least 20 successful samples. Failed runs are
+counted separately and make the summary command exit nonzero. A normal CI run
+boots once, exports a one-sample summary, and makes no p95 or speedup claim.
