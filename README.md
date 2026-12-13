@@ -88,6 +88,10 @@ Socket sources are not supported. Source-less virtual directories are read-only.
 
 ## CI KMI Targets
 
+Use the [offline KMI package preflight](tools/kmi_preflight/README.md) to check a ZIP
+against a device's kernel release before use. A matching asset is not proof
+that the device can load it.
+
 The default DDK release is `20260828`. Current workflows build:
 
 - `android12-5.10`
