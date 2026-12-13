@@ -1,6 +1,6 @@
 import unittest
 import gzip
-from qemu_smoke import FIXTURE, MARKERS, initramfs, verdict
+from qemu_smoke import FIXTURE, MARKERS, health_report, initramfs, verdict
 
 
 class SmokeTest(unittest.TestCase):
@@ -17,6 +17,26 @@ class SmokeTest(unittest.TestCase):
         for output, code, timed_out in cases:
             with self.subTest(output=output, code=code, timed_out=timed_out):
                 self.assertIsNotNone(verdict(output, code, timed_out))
+
+    def test_health_report_never_promotes_missing_evidence(self):
+        ok = health_report("\n".join(MARKERS), 0, elapsed_ms=420)
+        self.assertEqual(ok["status"], "passed")
+        self.assertEqual(set(ok["checks"].values()), {"passed"})
+        self.assertEqual(ok["qemu_wall_ms"], 420)
+        self.assertEqual(ok["kasumi_runtime"], "unmeasured")
+        partial = health_report(MARKERS[0], -1, timed_out=True)
+        self.assertEqual(partial["checks"], {
+            "guest_init": "passed", "fixture_read": "unmeasured",
+            "guest_end": "unmeasured", "clean_shutdown": "failed",
+            "kernel_fault_scan": "unmeasured",
+        })
+        self.assertEqual(partial["status"], "failed")
+        failed = health_report("\n".join((MARKERS[0], "KSN-SMOKE FAIL fixture-read", MARKERS[2])), 0)
+        self.assertEqual(failed["checks"]["fixture_read"], "failed")
+        setup = health_report(setup_failed=True)
+        self.assertEqual(set(setup["checks"].values()), {"unmeasured"})
+        self.assertEqual(setup["reason"], "guest setup failed")
+        self.assertIsNone(setup["qemu_wall_ms"])
 
     def test_initramfs_paths_modes_and_alignment(self):
         with self.assertRaisesRegex(ValueError, "ARM64"):

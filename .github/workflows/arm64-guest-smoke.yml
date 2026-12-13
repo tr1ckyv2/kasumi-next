@@ -33,10 +33,12 @@ jobs:
         run: |
           python3 tools/qemu_smoke/qemu_smoke.py --kernel "$RUNNER_TEMP/guest-kernel" \
             --busybox "$(command -v busybox)" --log qemu-smoke.log
-      - name: Save serial output
+      - name: Save serial output and health report
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: arm64-guest-serial
-          path: qemu-smoke.log
+          path: |
+            qemu-smoke.log
+            qemu-smoke.json
           if-no-files-found: ignore

@@ -33,3 +33,10 @@ python3 tools/qemu_smoke/qemu_smoke.py \
 
 On GitHub Actions the workflow archives the guest serial output even on
 failure, when it was produced. The existing LKM packaging workflow is unchanged.
+
+The runner writes `qemu-smoke.json` by default. Each check is marked
+`passed`, `failed`, or `unmeasured`. The versioned report contains no host
+paths or raw serial text; that text remains in the separate log. The reported
+`qemu_wall_ms` is the host elapsed time for the entire guest run, including
+boot and shutdown. It is **not** a Kasumi latency or Android performance
+measurement.

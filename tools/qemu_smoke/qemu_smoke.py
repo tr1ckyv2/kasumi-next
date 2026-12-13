@@ -2,10 +2,12 @@
 """Boot a stock ARM64 kernel and check a synthetic initramfs in isolation."""
 import argparse
 import gzip
+import json
 import re
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 MARKERS = ("KSN-SMOKE BEGIN", "KSN-SMOKE PASS fixture-read", "KSN-SMOKE END")
@@ -66,16 +68,54 @@ def verdict(output, returncode, timed_out=False):
     return None
 
 
+def health_report(output="", returncode=None, timed_out=False, elapsed_ms=None,
+                  setup_failed=False):
+    """Describe witnessed checks without treating missing evidence as success."""
+    lines = [line.strip() for line in output.splitlines()
+             if line.strip().startswith("KSN-SMOKE ")]
+    names = ("guest_init", "fixture_read", "guest_end")
+    checks = {}
+    for name, marker in zip(names, MARKERS):
+        copies = lines.count(marker)
+        checks[name] = "passed" if copies == 1 else "failed" if copies > 1 else "unmeasured"
+    if "KSN-SMOKE FAIL fixture-read" in lines:
+        checks["fixture_read"] = "failed"
+    checks["clean_shutdown"] = (
+        "failed" if timed_out or returncode not in (None, 0) or "KSN-SMOKE FAIL poweroff" in lines
+        else "passed" if returncode == 0 and lines == list(MARKERS) and not FAULT.search(output)
+        else "unmeasured"
+    )
+    checks["kernel_fault_scan"] = (
+        "failed" if FAULT.search(output)
+        else "passed" if returncode == 0 and lines == list(MARKERS) and not timed_out
+        else "unmeasured"
+    )
+    problem = "guest setup failed" if setup_failed else verdict(output, returncode, timed_out)
+    return {
+        "schema": 1, "target": "stock-arm64-qemu", "status": "failed" if problem else "passed",
+        "reason": problem, "checks": checks, "qemu_wall_ms": elapsed_ms,
+        "kasumi_runtime": "unmeasured",
+    }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--kernel", type=Path, required=True, help="ARM64 Linux Image (raw, gzip or zstd)")
     p.add_argument("--busybox", type=Path, required=True, help="static ARM64 BusyBox")
     p.add_argument("--log", type=Path, default=Path("qemu-smoke.log"))
+    p.add_argument("--report", type=Path, default=Path("qemu-smoke.json"))
     p.add_argument("--timeout", type=int, default=120)
     p.add_argument("--qemu", default="qemu-system-aarch64")
     args = p.parse_args()
     if args.timeout < 1:
         p.error("--timeout must be positive")
+    if args.log.resolve() == args.report.resolve():
+        p.error("--log and --report must use different files")
+
+    def save_report(report):
+        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    started = None
     with tempfile.TemporaryDirectory(prefix="ksn-qemu-") as tmp:
         root = Path(tmp)
         initrd = root / "initramfs.cpio.gz"
@@ -95,6 +135,7 @@ def main():
                 kernel = root / "Image"
                 subprocess.run(["zstd", "-d", "-q", str(args.kernel), "-o", str(kernel)], check=True)
             with args.log.open("wb") as log:
+                started = time.monotonic()
                 try:
                     code = subprocess.run([
                         args.qemu, "-machine", "virt", "-accel", "tcg", "-cpu", "cortex-a72",
@@ -107,8 +148,13 @@ def main():
                 except subprocess.TimeoutExpired:
                     timeout = True
         except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            save_report(health_report(setup_failed=True))
             p.exit(1, f"Smoke setup failed: {exc}\n")
-    problem = verdict(args.log.read_text(encoding="utf-8", errors="replace"), code, timeout)
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+    result = health_report(args.log.read_text(encoding="utf-8", errors="replace"),
+                           code, timeout, elapsed_ms)
+    save_report(result)
+    problem = result["reason"]
     if problem:
         p.exit(1, f"ARM64 smoke failed: {problem}. See {args.log}\n")
     print(f"ARM64 smoke passed. Serial output: {args.log}")
