@@ -1,0 +1,38 @@
+name: ARM64 guest smoke
+on:
+  push:
+    branches: [test/arm64-qemu-smoke]
+    paths:
+      - 'tools/qemu_smoke/**'
+      - '.github/workflows/arm64-guest-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test archive and serial verdict
+        run: python3 -m unittest discover -s tools/qemu_smoke
+      - name: Install stock ARM64 guest tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm linux-image-generic busybox-static zstd
+          kernel=$(find /boot -maxdepth 1 -type f -name 'vmlinuz-*-generic' | sort -V | tail -n 1)
+          test -n "$kernel"
+          sudo install -m 0644 "$kernel" "$RUNNER_TEMP/guest-kernel"
+      - name: Boot stock guest and read synthetic fixture
+        run: |
+          python3 tools/qemu_smoke/qemu_smoke.py --kernel "$RUNNER_TEMP/guest-kernel" \
+            --busybox "$(command -v busybox)" --log qemu-smoke.log
+      - name: Save serial output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: arm64-guest-serial
+          path: qemu-smoke.log
+          if-no-files-found: ignore
