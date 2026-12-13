@@ -9,6 +9,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: arm64-guest-smoke-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   smoke:
@@ -47,3 +52,49 @@ jobs:
             qemu-smoke.json
             qemu-timings.json
           if-no-files-found: ignore
+
+  changelog:
+    name: QEMU test changelog
+    needs: smoke
+    if: github.repository == 'tr1ckyv2/kasumi-next' && github.ref == 'refs/heads/test/arm64-qemu-smoke' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Find previous confirmed QEMU Telegram post
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo_path="repos/$GITHUB_REPOSITORY/actions"
+          gh api --method GET "$repo_path/workflows/arm64-guest-smoke.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -F per_page=100 > workflow-runs.json
+          : > confirmed.ndjson
+          while IFS= read -r run; do
+            id=$(jq -r '.id' <<< "$run")
+            previous=$(jq -r '.head_sha' <<< "$run")
+            if ! git merge-base --is-ancestor "$previous" HEAD 2>/dev/null; then continue; fi
+            gh api "$repo_path/runs/$id/jobs" > prior-jobs.json
+            if jq -e '[.jobs[] | select(.name == "QEMU test changelog") | .steps[] | select(.name == "Send test changelog text" and .conclusion == "success")] | length > 0' prior-jobs.json >/dev/null; then
+              printf '%s\n' "$run" >> confirmed.ndjson
+              break
+            fi
+          done < <(jq -c --argjson current "$GITHUB_RUN_NUMBER" '[.workflow_runs[] | select(.run_number < $current and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.run_number) | reverse[]' workflow-runs.json)
+          jq -s '{workflow_runs: .}' confirmed.ndjson > confirmed.json
+      - name: Write QEMU commit range
+        id: render
+        run: |
+          python3 tools/qemu_smoke/render_changelog.py --runs confirmed.json --branch "$GITHUB_REF_NAME" --run-number "$GITHUB_RUN_NUMBER" --github-output "$GITHUB_OUTPUT"
+      - name: Archive QEMU changelog
+        uses: actions/upload-artifact@v6
+        with:
+          name: qemu-changelog
+          path: qemu-changelog.txt
+      - name: Send test changelog text
+        if: steps.render.outputs.has_commits == 'true' && env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          KPM_MESSAGE_THREAD_ID: ${{ secrets.KPM_MESSAGE_THREAD_ID }}
+        run: python3 tools/qemu_smoke/send_changelog.py

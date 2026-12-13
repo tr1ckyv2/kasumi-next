@@ -54,3 +54,18 @@ p50 is the median successful wall time. p95 uses the nearest rank and stays
 unreported until there are at least 20 successful samples. Failed runs are
 counted separately and make the summary command exit nonzero. A normal CI run
 boots once, exports a one-sample summary, and makes no p95 or speedup claim.
+
+## QEMU changelog
+
+On the test branch the workflow publishes `qemu-changelog.txt` as an Actions
+artifact after a passing smoke job. If the repository has `TELEGRAM_BOT_TOKEN`
+and `TELEGRAM_CHAT_ID`, it also sends **only plain changelog text** to Telegram;
+`KPM_MESSAGE_THREAD_ID` is optional for a forum topic. It sends no ZIP or module.
+
+The range starts at the most recent successful, same-branch ancestor whose
+Telegram step succeeded. If no such run appears in recent history, it starts at
+the branch's merge base with main. Failed or skipped posts do not advance that
+base. Only the first attempt of each run can publish; the next
+new run can include the missed commits. If a multipart Telegram post fails
+partway through, a later run may repeat the already delivered parts rather
+than silently omitting commits.
