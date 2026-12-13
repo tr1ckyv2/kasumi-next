@@ -42,3 +42,13 @@ target is missing, ambiguous, or invalid, and `2` for unreadable input. Do
 not combine `--matrix-only` with device arguments.
 
 Run the synthetic tests with `python3 -m unittest discover -s tools/kmi_preflight`.
+
+## Optional full-member integrity check
+
+Add `--verify-crc` to either mode to stream each eligible ZIP member and compare
+its stored CRC. The default remains a fast header check. Members declaring more
+than 16 MiB uncompressed are not read in full and yield `asset_size_limit`.
+Corrupt members are listed separately in matrix mode; no files are extracted.
+A passing CRC detects storage corruption, not authenticity, kernel compatibility,
+or successful loading. Device mode still exits 1 for a failed check, and matrix
+mode exits 1 if any expected target cannot be checked successfully.

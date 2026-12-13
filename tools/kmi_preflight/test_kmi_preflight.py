@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
 
 from kmi_preflight import TARGETS, inspect, inspect_matrix, member_name
+from kmi_preflight import MAX_VERIFIED_MEMBER_BYTES, inspect_member_crc
 
 NAME = "lkm/android16-6.12_arm64_kasumi_lkm.ko"
 KERNEL = "6.12.97-android16-7-g49288a0ab172-dirty-4k"
@@ -135,6 +136,34 @@ class PreflightTest(unittest.TestCase):
         workflow = (repo / ".github/workflows/build-lkm.yml").read_text()
         targets = set(re.findall(r"^\s+- (android[0-9]+-[0-9]+\.[0-9]+)\s*$", workflow, re.M))
         self.assertEqual(TARGETS, targets)
+
+
+class ArchiveCrcTest(unittest.TestCase):
+    def test_damaged_tail_fails_only_after_full_read(self):
+        source = archive((NAME, elf() + b"a" * 65536))
+        with ZipFile(source) as z:
+            offset = z.getinfo(NAME).header_offset + 30 + len(NAME)
+        damaged = bytearray(source.getvalue())
+        damaged[offset + 50000] ^= 1
+        self.assertEqual(inspect(io.BytesIO(damaged), KERNEL, "arm64")["status"],
+                         "candidate_found")
+        result = inspect(io.BytesIO(damaged), KERNEL, "arm64", verify_crc=True)
+        self.assertEqual(result["elf_header"], "passed")
+        self.assertEqual(result["crc_integrity"], "failed")
+        self.assertEqual(result["status"], "asset_integrity_failed")
+        matrix = inspect_matrix(io.BytesIO(damaged), verify_crc=True)
+        self.assertEqual(matrix["counts"]["asset_integrity_failed"], 1)
+        self.assertEqual(matrix["counts"]["asset_missing"], 7)
+
+    def test_clean_crc_and_size_limit(self):
+        result = inspect(archive((NAME, elf() + b"body")), KERNEL, "arm64", verify_crc=True)
+        self.assertEqual(result["crc_integrity"], "passed")
+        info = ZipInfo(NAME)
+        info.file_size = MAX_VERIFIED_MEMBER_BYTES + 1
+        with ZipFile(archive()) as z:
+            result = inspect_member_crc(z, [info])
+        self.assertEqual(result["status"], "asset_size_limit")
+        self.assertEqual(result["crc_integrity"], "unmeasured")
 
 
 if __name__ == "__main__":

@@ -7,8 +7,11 @@ import re
 import stat
 import struct
 import sys
+import zlib
 from zipfile import BadZipFile, ZipFile
 
+MAX_VERIFIED_MEMBER_BYTES = 16 * 1024 * 1024
+CRC_CHUNK = 64 * 1024
 TARGETS = {
     "android12-5.10", "android13-5.10", "android13-5.15", "android14-5.15",
     "android14-6.1", "android15-6.6", "android16-6.12", "android17-6.18",
@@ -34,7 +37,9 @@ def member_name(target):
     return f"lkm/{target}_arm64_kasumi_lkm.ko"
 
 
-def inspect_member(archive, matches):
+def inspect_member(archive, matches, verify_crc=False):
+    if verify_crc:
+        return inspect_member_crc(archive, matches)
     if not matches:
         return {"status": "asset_missing", "label_match": "failed", "elf_header": "unmeasured"}
     if len(matches) != 1:
@@ -49,7 +54,34 @@ def inspect_member(archive, matches):
             "label_match": "passed", "elf_header": "passed" if valid else "failed"}
 
 
-def inspect_matrix(package):
+def inspect_member_crc(archive, matches):
+    if len(matches) != 1:
+        return dict(inspect_member(archive, matches), crc_integrity="unmeasured")
+    info = matches[0]
+    result = {"label_match": "passed", "elf_header": "unmeasured",
+              "crc_integrity": "unmeasured"}
+    if info.file_size > MAX_VERIFIED_MEMBER_BYTES:
+        return dict(result, status="asset_size_limit")
+    kind = stat.S_IFMT(info.external_attr >> 16)
+    if info.is_dir() or kind not in (0, stat.S_IFREG):
+        return dict(result, status="invalid_elf_header", elf_header="failed")
+    try:
+        with archive.open(info) as module:
+            header = module.read(64)
+            if not is_arm64_module(info, header):
+                return dict(result, status="invalid_elf_header", elf_header="failed")
+            result["elf_header"] = "passed"
+            # ZipFile checks the stored CRC when a member is read to EOF.
+            while module.read(CRC_CHUNK):
+                pass
+    except (BadZipFile, EOFError, zlib.error):
+        return dict(result, status="asset_integrity_failed", crc_integrity="failed")
+    except (OSError, RuntimeError, NotImplementedError):
+        return dict(result, status="asset_unreadable")
+    return dict(result, status="candidate_found", crc_integrity="passed")
+
+
+def inspect_matrix(package, verify_crc=False):
     targets = sorted(TARGETS)
     entries = {member_name(target): [] for target in targets}
     with ZipFile(package) as archive:
@@ -61,9 +93,12 @@ def inspect_matrix(package):
             member = member_name(target)
             matches = entries[member]
             rows.append(dict(kernel_kmi=target, expected_member=member,
-                             matching_members=len(matches), **inspect_member(archive, matches)))
+                             matching_members=len(matches),
+                             **inspect_member(archive, matches, verify_crc)))
     counts = {status: 0 for status in ("candidate_found", "asset_missing",
                                       "ambiguous_asset", "invalid_elf_header")}
+    if verify_crc:
+        counts.update(asset_size_limit=0, asset_integrity_failed=0, asset_unreadable=0)
     for row in rows:
         counts[row["status"]] += 1
     return {
@@ -78,7 +113,7 @@ def inspect_matrix(package):
     }
 
 
-def inspect(package, release, machine):
+def inspect(package, release, machine, verify_crc=False):
     result = {
         "schema": 1,
         "label_match": "unmeasured",
@@ -89,6 +124,8 @@ def inspect(package, release, machine):
         "kernel_generation": None,
         "expected_member": None,
     }
+    if verify_crc:
+        result["crc_integrity"] = "unmeasured"
     match = RELEASE.fullmatch(release.strip())
     if not match:
         return dict(result, status="unrecognized_kernel_release")
@@ -102,7 +139,7 @@ def inspect(package, release, machine):
     result["expected_member"] = member
     with ZipFile(package) as archive:
         matches = [info for info in archive.infolist() if info.filename == member]
-        result.update(inspect_member(archive, matches))
+        result.update(inspect_member(archive, matches, verify_crc))
     return result
 
 
@@ -112,6 +149,8 @@ def main():
     p.add_argument("--matrix-only", action="store_true", help="check all published KMI ZIP members")
     p.add_argument("--kernel-release", help="target device uname -r")
     p.add_argument("--machine", help="target device uname -m")
+    p.add_argument("--verify-crc", action="store_true",
+                   help="read eligible ZIP members to EOF and verify stored CRC")
     args = p.parse_args()
     if args.matrix_only:
         if args.kernel_release is not None or args.machine is not None:
@@ -119,8 +158,8 @@ def main():
     elif args.kernel_release is None or args.machine is None:
         p.error("--kernel-release and --machine are required without --matrix-only")
     try:
-        result = (inspect_matrix(args.package) if args.matrix_only
-                  else inspect(args.package, args.kernel_release, args.machine))
+        result = (inspect_matrix(args.package, args.verify_crc) if args.matrix_only
+                  else inspect(args.package, args.kernel_release, args.machine, args.verify_crc))
     except (OSError, BadZipFile, RuntimeError, NotImplementedError):
         print("Cannot read the supplied ZIP or module entry.", file=sys.stderr)
         return 2
