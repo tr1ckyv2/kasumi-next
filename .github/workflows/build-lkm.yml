@@ -1,4 +1,4 @@
-name: Build LKM for Kasumi
+name: Build Kasumi Next LKM
 
 on:
   workflow_call:
@@ -132,7 +132,7 @@ jobs:
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TITLE: "Kasumi LKM (all KMI)"
+          TITLE: "Kasumi Next LKM (all KMI)"
           VERSION: ${{ github.sha }}
           BRANCH: ${{ github.ref_name }}
         run: |

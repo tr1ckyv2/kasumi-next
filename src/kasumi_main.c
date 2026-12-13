@@ -16,7 +16,7 @@
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Anatdx");
-MODULE_DESCRIPTION("Kasumi kernel module");
+MODULE_DESCRIPTION("Kasumi Next kernel module");
 #ifndef KASUMI_VERSION
 #define KASUMI_VERSION "0.1.0-dev"
 #endif

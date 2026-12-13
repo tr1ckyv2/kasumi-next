@@ -1,5 +1,5 @@
 {
-  "name": "ddk-module-dev",
+  "name": "Kasumi Next DDK",
   "image": "ghcr.io/ylarod/ddk:android16-6.12",
   "remoteUser": "root",
   "postCreateCommand": "echo Devcontainer ready",

@@ -1,8 +1,8 @@
-# Kasumi
+# Kasumi Next
 
-Kasumi is an out-of-tree Linux kernel module (`kasumi_lkm.ko`) for Android GKI/Linux path control in root/SU environments.
+Kasumi Next is an out-of-tree Linux kernel module (`kasumi_lkm.ko`) for Android GKI/Linux path control in root/SU environments.
 
-It provides path redirection, hiding, directory merge/injection, and scoped proc/mount presentation through a root-only anonymous-fd + `ioctl` control plane. Kasumi was previously developed as HymoFS; Kasumi/KSM is the current project and ABI name.
+It provides path redirection, hiding, directory merge/injection, and scoped proc/mount presentation through a root-only anonymous-fd + `ioctl` control plane. Kasumi Next continues the Kasumi project, formerly HymoFS. The project name is Kasumi Next; the Kasumi/KSM userspace ABI, `kasumi_lkm.ko` artifact name, and existing configuration identifiers are unchanged.
 
 中文版本：[README.zh-CN.md](./README.zh-CN.md)
 

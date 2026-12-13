@@ -1,4 +1,4 @@
-name: Build Kasumi Kernel Module
+name: Build Kasumi Next Kernel Module
 
 on:
   workflow_call:

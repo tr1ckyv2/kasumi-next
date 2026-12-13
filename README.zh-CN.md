@@ -1,8 +1,8 @@
-# Kasumi
+# Kasumi Next
 
-Kasumi 是一个面向 Android GKI/Linux 的外置内核模块（LKM，产物为 `kasumi_lkm.ko`），用于 root/SU 环境下的路径控制。
+Kasumi Next 是一个面向 Android GKI/Linux 的外置内核模块（LKM，产物为 `kasumi_lkm.ko`），用于 root/SU 环境下的路径控制。
 
-它通过仅 root 可用的“匿名 fd + `ioctl`”控制面提供路径重定向、隐藏、目录合并/注入，以及按作用域生成的 proc/mount 视图。Kasumi 的前身是 HymoFS；当前项目名与 ABI 名称统一为 Kasumi/KSM。
+它通过仅 root 可用的“匿名 fd + `ioctl`”控制面提供路径重定向、隐藏、目录合并/注入，以及按作用域生成的 proc/mount 视图。Kasumi Next 延续了 Kasumi 项目（前身为 HymoFS）。项目名称现为 Kasumi Next；Kasumi/KSM 用户态 ABI、`kasumi_lkm.ko` 产物名称和现有配置标识符保持不变。
 
 English version: [README.md](./README.md)
 
