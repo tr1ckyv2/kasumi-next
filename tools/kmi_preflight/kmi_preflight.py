@@ -191,6 +191,44 @@ def check_package_sha256(package, expected, inspect_zip):
         return dict(inspect_zip(source), package_sha256=actual, package_sha256_check="passed")
 
 
+def vermagic_evidence(row, device_generation=None):
+    # Compare metadata, not Android runtime behavior. Do not infer a match if
+    # the kernel release prefix is missing or uses an undocumented format.
+    raw = row.get("modinfo", {}).get("vermagic", "")
+    fields = raw.split(maxsplit=1)
+    release = RELEASE.fullmatch(fields[0]) if fields else None
+    evidence = {"vermagic_label_check": "unmeasured"}
+    if device_generation is not None:
+        evidence["vermagic_generation_check"] = "unmeasured"
+    if release is None:
+        return evidence
+    target = f"android{release['android']}-{release['family']}"
+    generation = int(release["gen"])
+    evidence.update(vermagic_kmi=target, vermagic_generation=generation,
+                    vermagic_label_check="passed" if target == row["kernel_kmi"] else "failed")
+    if device_generation is not None and evidence["vermagic_label_check"] == "passed":
+        evidence["vermagic_generation_check"] = "passed" if generation == device_generation else "failed"
+    return evidence
+
+
+def add_vermagic_check(report):
+    if "targets" in report:
+        counts = dict.fromkeys(("passed", "failed", "unmeasured"), 0)
+        for row in report["targets"]:
+            row.update(vermagic_evidence(row))
+            counts[row["vermagic_label_check"]] += 1
+        report["vermagic_counts"] = counts
+        report["vermagic_check"] = ("failed" if counts["failed"] else
+                                    "unmeasured" if counts["unmeasured"] else "passed")
+    else:
+        report.update(vermagic_evidence(report, report.get("kernel_generation")))
+        checks = (report["vermagic_label_check"],
+                  report.get("vermagic_generation_check", "unmeasured"))
+        report["vermagic_check"] = ("failed" if "failed" in checks else
+                                    "unmeasured" if "unmeasured" in checks else "passed")
+    return report
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--package", type=Path, required=True, help="Kasumi Next LKM ZIP")
@@ -199,6 +237,8 @@ def main():
     p.add_argument("--machine", help="target device uname -m")
     p.add_argument("--verify-crc", action="store_true",
                    help="read eligible ZIP members to EOF and verify stored CRC")
+    p.add_argument("--check-vermagic", action="store_true",
+                   help="require matching embedded KMI metadata; check generation in device mode")
     p.add_argument("--inspect-modinfo", action="store_true",
                    help="read allowlisted module metadata without loading a module")
     p.add_argument("--expected-sha256", help="trusted 64-digit SHA-256 of the entire ZIP")
@@ -212,10 +252,13 @@ def main():
         p.error("--kernel-release and --machine are required without --matrix-only")
     try:
         def inspect_zip(package):
+            with_metadata = args.inspect_modinfo or args.check_vermagic
             if args.matrix_only:
-                return inspect_matrix(package, args.verify_crc, args.inspect_modinfo)
-            return inspect(package, args.kernel_release, args.machine, args.verify_crc,
-                           args.inspect_modinfo)
+                report = inspect_matrix(package, args.verify_crc, with_metadata)
+            else:
+                report = inspect(package, args.kernel_release, args.machine, args.verify_crc,
+                                 with_metadata)
+            return add_vermagic_check(report) if args.check_vermagic else report
 
         result = (check_package_sha256(args.package, args.expected_sha256, inspect_zip)
                   if args.expected_sha256 is not None else inspect_zip(args.package))
@@ -223,6 +266,8 @@ def main():
         print("Cannot read the supplied ZIP or module entry.", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2))
+    if args.check_vermagic and result.get("vermagic_check") != "passed":
+        return 1
     return 0 if result["status"] in {"candidate_found", "matrix_complete"} else 1
 
 

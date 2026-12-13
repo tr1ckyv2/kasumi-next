@@ -88,3 +88,15 @@ It does not extract files, load modules, or establish device compatibility.
 Exit status: 0 when all differences could be classified, 1 when a target
 could not be measured, and 2 for an unreadable archive. Use matrix mode
 separately to check that a package contains all required KMI targets.
+
+## Check embedded vermagic against the KMI label
+
+Add `--check-vermagic` to either mode to read the module's embedded Android
+kernel release. It must identify the same Android version and kernel family as
+the ZIP member label. Device mode also compares the reported KMI generation;
+matrix mode has no device generation to compare.
+
+If metadata is missing, unrecognized or different, the strict check returns
+exit 1 with `unmeasured` or `failed` as appropriate. A match confirms only
+metadata consistency: it does not verify device loading, symbols, signatures,
+or runtime support.

@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
 
 from kmi_preflight import TARGETS, inspect, inspect_matrix, member_name
+from kmi_preflight import add_vermagic_check
 from kmi_preflight import MAX_VERIFIED_MEMBER_BYTES, inspect_member_crc
 
 NAME = "lkm/android16-6.12_arm64_kasumi_lkm.ko"
@@ -225,6 +226,49 @@ class ModinfoTest(unittest.TestCase):
         matrix = inspect_matrix(archive((NAME, body), (NAME, body)), inspect_modinfo=True)
         row = next(item for item in matrix["targets"] if item["expected_member"] == NAME)
         self.assertEqual((row["status"], row["modinfo_state"]), ("ambiguous_asset", "unmeasured"))
+
+
+class VermagicCheckTest(unittest.TestCase):
+    @staticmethod
+    def check_archive(release):
+        data = b"vermagic=" + release.encode("ascii") + b" SMP modversions\0"
+        return add_vermagic_check(inspect(archive((NAME, synthetic_modinfo(data))), KERNEL,
+                                           "arm64", inspect_modinfo=True))
+
+    def test_matching_device_metadata_is_not_runtime_verification(self):
+        report = self.check_archive("6.12.97-android16-7")
+        self.assertEqual(report["vermagic_check"], "passed")
+        self.assertEqual(report["runtime_load"], "unmeasured")
+        self.assertEqual(report["generation_compatibility"], "unmeasured")
+
+    def test_generation_and_kmi_disagreement_are_separate(self):
+        other_generation = self.check_archive("6.12.97-android16-8")
+        self.assertEqual(other_generation["vermagic_label_check"], "passed")
+        self.assertEqual(other_generation["vermagic_generation_check"], "failed")
+        other_target = self.check_archive("6.12.97-android17-7")
+        self.assertEqual(other_target["vermagic_label_check"], "failed")
+        self.assertEqual(other_target["vermagic_generation_check"], "unmeasured")
+        self.assertEqual(self.check_archive("6.12.97-vendor")["vermagic_check"], "unmeasured")
+
+    def test_strict_cli_rejects_missing_or_mislabeled_metadata(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fixture.zip"
+            cmd = [sys.executable, str(Path(__file__).with_name("kmi_preflight.py")),
+                   "--package", str(path), "--kernel-release", KERNEL, "--machine", "arm64"]
+            for body, expected in (
+                (elf(), "unmeasured"),
+                (synthetic_modinfo(b"vermagic=6.12.97-android17-7 SMP\0"), "failed"),
+                (synthetic_modinfo(b"vermagic=6.12.97-android16-7 SMP\0"), "passed"),
+            ):
+                path.write_bytes(archive((NAME, body)).getvalue())
+                result = subprocess.run(cmd + ["--check-vermagic"], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if expected == "passed" else 1)
+                self.assertEqual(json.loads(result.stdout)["vermagic_check"], expected)
+            result = subprocess.run([sys.executable, cmd[1], "--package", str(path),
+                                     "--matrix-only", "--check-vermagic"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stdout)["vermagic_counts"],
+                             {"passed": 1, "failed": 0, "unmeasured": 7})
 
 
 if __name__ == "__main__":
