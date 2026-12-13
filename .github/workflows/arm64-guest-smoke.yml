@@ -18,6 +18,10 @@ jobs:
       - uses: actions/checkout@v5
       - name: Test archive and serial verdict
         run: python3 -m unittest discover -s tools/qemu_smoke
+      - name: Check API 19 layout in C and C++
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -Isrc/include tools/qemu_smoke/api19_layout.c
+          c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only -x c++ -Isrc/include tools/qemu_smoke/api19_layout.c
       - name: Install stock ARM64 guest tools
         run: |
           sudo apt-get update
