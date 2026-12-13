@@ -72,3 +72,19 @@ The 16 MiB member limit applies. No extraction or use of modinfo contents as
 commands occurs. A displayed vermagic string is evidence from the ZIP, not
 a guarantee of symbol compatibility, a matching KMI generation, or loading.
 This supplemental field does not change the existing candidate exit status.
+
+## Compare two packages by KMI
+
+```sh
+python3 tools/kmi_preflight/compare_packages.py old.zip new.zip
+```
+
+Compare the verified bytes of each of the eight expected module entries.
+Repacking or changing ZIP compression does not count as a module change.
+The report distinguishes unchanged, changed, added, removed, absent on both
+sides, and unmeasured (for example duplicate, corrupt, or oversized entries).
+It does not extract files, load modules, or establish device compatibility.
+
+Exit status: 0 when all differences could be classified, 1 when a target
+could not be measured, and 2 for an unreadable archive. Use matrix mode
+separately to check that a package contains all required KMI targets.
