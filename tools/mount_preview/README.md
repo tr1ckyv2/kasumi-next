@@ -68,3 +68,39 @@ plan from the target branch, rather than replacing it with the incoming plan.
 
 Without the flag, the exit code still reflects all conflicts in the current plan.
 The check does not activate rules or start a build on its own.
+
+## Compare planned targets with boot observations
+
+```sh
+python3 tools/mount_preview/boot_result.py plan.json observations.json --boot-id boot-123 > boot-result.json
+```
+
+Supply observations from a trusted QA capture, not from the declarations alone:
+```json
+{
+  "schema": 1,
+  "boot_id": "boot-123",
+  "plan_sha256": "<SHA-256 of the exact plan.json bytes>",
+  "observations": [{
+    "module": "qa-alpha",
+    "target": "/synthetic/etc/sample.json",
+    "state": "applied",
+    "reason": "verified"
+  }]
+}
+```
+
+Codes accepted for explicit outcomes:
+
+- `applied`: `verified`
+- `skipped`: `disabled`, `conflict`, `unsupported`, `not_attempted`
+- `failed`: `io_error`, `permission_denied`, `verification_failed`, `timeout`
+
+Missing observations become `unknown`, never a success or skip. Plan hash or
+boot mismatch, unexpected/duplicate entries, and malformed input are rejected
+rather than producing partial output. A 0 exit means all operations have an
+explicit applied/skipped result, 1 means there are failed/unknown entries, and
+2 means input rejected. This tool never reads or writes the declared paths,
+queries the kernel, or changes a mount. It does not collect observations on
+the device. The matching Kagami WebUI preview can open `boot-result.json`
+locally; imported reports are clearly separate from live and boot indicators.
