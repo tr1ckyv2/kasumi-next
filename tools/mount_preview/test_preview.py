@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from preview import analyze, compare, find_regressions, InvalidPlan, MAX_BYTES, read_targets
+from preview import analyze, compare, find_regressions, InvalidPlan, MAX_BYTES, read_targets, validate_target
 
 
 def plan(*pairs):
@@ -43,6 +43,22 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(rows, [{"ancestor": "/t", "ancestor_modules": ["a", "b"],
                                 "descendants": [{"target": "/t/x", "modules": ["c"]},
                                                 {"target": "/t/y", "modules": ["d"]}]}])
+
+    def test_ascii_fast_path_matches_original_character_policy(self):
+        for code in range(128):
+            with self.subTest(code=code):
+                path = "/safe/left" + chr(code) + "right"
+                self.assertEqual(validate_target(path), 32 <= code < 127)
+
+    def test_unicode_and_exact_utf8_byte_limits(self):
+        self.assertTrue(validate_target("/test/résumé"))
+        self.assertTrue(validate_target("/" + "é" * 2047))
+        self.assertFalse(validate_target("/" + "é" * 2048))
+        self.assertTrue(validate_target("/" + "x" * 4094))
+        self.assertFalse(validate_target("/" + "x" * 4095))
+        for char in ("\u0085", "\u200d", "\ud800", "\ue000"):
+            with self.subTest(char=char):
+                self.assertFalse(validate_target("/test/" + char))
 
     def test_bad_paths_are_rejected(self):
         for path in ["relative", "/", "/t/", "/t//x", "/t/../x", "/t/./x",

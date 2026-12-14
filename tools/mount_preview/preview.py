@@ -12,6 +12,7 @@ MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 10_000
 MAX_TARGET_BYTES = 4095
 MAX_COMPONENTS = 128
+ASCII_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MODULE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 
 
@@ -35,11 +36,18 @@ def reject_constant(_value):
 def validate_target(target):
     if not isinstance(target, str) or not target.startswith("/"):
         return False
-    if any(unicodedata.category(char).startswith("C") for char in target):
+    if len(target) > MAX_TARGET_BYTES:
+        return False
+    # ASCII length is already the byte length, and only C0/DEL are "C".
+    # Keep the full Unicode category and byte checks for non-ASCII paths.
+    if target.isascii():
+        if ASCII_CONTROL.search(target):
+            return False
+    elif (any(unicodedata.category(char).startswith("C") for char in target)
+          or len(target.encode("utf-8")) > MAX_TARGET_BYTES):
         return False
     parts = target[1:].split("/")
-    return (len(target.encode("utf-8")) <= MAX_TARGET_BYTES
-            and len(parts) <= MAX_COMPONENTS
+    return (len(parts) <= MAX_COMPONENTS
             and all(part not in ("", ".", "..") for part in parts))
 
 
