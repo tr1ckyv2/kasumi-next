@@ -51,3 +51,20 @@ Both inputs use the same limits. If either cannot be validated, the command
 returns exit 2 and names the invalid input without reporting a partial
 comparison. The other exit codes still describe the **current** plan: an
 unchanged conflict still returns 1, while a fully resolved plan returns 0.
+
+## Fail CI only for new conflicting declarations
+
+```sh
+python3 tools/mount_preview/preview.py --baseline before.json --fail-on-regression < after.json
+```
+
+This optional mode returns **1** if a file/module declaration absent from the
+baseline now participates in an exact or file/directory conflict, and lists its
+conflict group in `regressions`. Return **0** allows unchanged conflicts and
+removals to stay visible without failing the check. Removing a file ancestor can
+change which existing files are grouped together without introducing a regression.
+Invalid input still returns **2**. Use a trusted baseline, such as the checked-in
+plan from the target branch, rather than replacing it with the incoming plan.
+
+Without the flag, the exit code still reflects all conflicts in the current plan.
+The check does not activate rules or start a build on its own.

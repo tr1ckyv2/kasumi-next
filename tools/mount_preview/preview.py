@@ -43,7 +43,7 @@ def validate_target(target):
             and all(part not in ("", ".", "..") for part in parts))
 
 
-def analyze(raw):
+def read_targets(raw):
     if len(raw) > MAX_BYTES:
         raise InvalidPlan("plan exceeds 1 MiB")
     try:
@@ -74,7 +74,10 @@ def analyze(raw):
         if module in owners:
             raise InvalidPlan(f"operation {index}: repeated module and target")
         owners.add(module)
+    return targets
 
+
+def analyze_targets(targets):
     exact = []
     ancestors = {}
     for target, owners in sorted(targets.items()):
@@ -90,12 +93,16 @@ def analyze(raw):
                 break
             cut = target.rfind("/", 0, cut)
     return {"schema": 1, "status": "conflicts_found" if exact or ancestors else
-            "no_declared_conflicts", "operation_count": len(plan["operations"]),
+            "no_declared_conflicts", "operation_count": sum(map(len, targets.values())),
             "exact_conflicts": exact, "file_ancestor_conflicts": [
                 {"ancestor": parent, "ancestor_modules": sorted(targets[parent]),
                  "descendants": descendants}
                 for parent, descendants in sorted(ancestors.items())],
             "live_mounts": "not_inspected"}
+
+
+def analyze(raw):
+    return analyze_targets(read_targets(raw))
 
 
 def conflict_index(report):
@@ -124,6 +131,24 @@ def compare(baseline, current):
     return dict(changes, unchanged=unchanged)
 
 
+def find_regressions(baseline_targets, current):
+    """Report conflict groups that contain a declaration absent from baseline."""
+    def added(path, modules):
+        previous = baseline_targets.get(path, ())
+        return any(module not in previous for module in modules)
+
+    regressions = [
+        {"kind": "exact", "target": row["target"]}
+        for row in current["exact_conflicts"] if added(row["target"], row["modules"])
+    ]
+    for row in current["file_ancestor_conflicts"]:
+        if (added(row["ancestor"], row["ancestor_modules"])
+                or any(added(child["target"], child["modules"])
+                       for child in row["descendants"])):
+            regressions.append({"kind": "file_ancestor", "target": row["ancestor"]})
+    return regressions
+
+
 def read_baseline(path):
     # Do not wait on a pipe or read a device when a regular plan was expected.
     if not stat.S_ISREG(os.stat(path).st_mode):
@@ -140,14 +165,20 @@ def main():
         description=__doc__, epilog="Read the current JSON plan from standard input.")
     parser.add_argument("--baseline", metavar="PLAN",
                         help="compare against an earlier JSON plan file")
+    parser.add_argument("--fail-on-regression", action="store_true",
+                        help="exit 1 only when a new declaration participates in a conflict")
     args = parser.parse_args()
+    if args.fail_on_regression and args.baseline is None:
+        parser.error("--fail-on-regression requires --baseline")
     stage = "baseline" if args.baseline is not None else "current"
     try:
-        baseline = analyze(read_baseline(args.baseline)) if stage == "baseline" else None
+        baseline_targets = read_targets(read_baseline(args.baseline)) if stage == "baseline" else None
         stage = "current"
         report = analyze(sys.stdin.buffer.read(MAX_BYTES + 1))
-        if baseline is not None:
-            report["comparison"] = compare(baseline, report)
+        if baseline_targets is not None:
+            report["comparison"] = compare(analyze_targets(baseline_targets), report)
+            if args.fail_on_regression:
+                report["regressions"] = find_regressions(baseline_targets, report)
     except (InvalidPlan, OSError) as exc:
         error = {"schema": 1, "status": "invalid_plan",
                  "error": exc.strerror if isinstance(exc, OSError) else str(exc),
@@ -157,6 +188,8 @@ def main():
         print(json.dumps(error))
         return 2
     print(json.dumps(report, indent=2))
+    if args.fail_on_regression:
+        return int(bool(report["regressions"]))
     return 1 if report["status"] == "conflicts_found" else 0
 
 

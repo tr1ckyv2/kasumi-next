@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from preview import analyze, compare, InvalidPlan, MAX_BYTES
+from preview import analyze, compare, find_regressions, InvalidPlan, MAX_BYTES, read_targets
 
 
 def plan(*pairs):
@@ -89,6 +89,54 @@ class PreviewTests(unittest.TestCase):
             "new": [], "resolved": [{"kind": "exact", "target": "/t"}],
             "changed": [{"kind": "file_ancestor", "target": "/t"}], "unchanged": 0,
         })
+
+    def test_regression_detects_only_conflicting_added_declarations(self):
+        old = read_targets(plan(("a", "/shared"), ("b", "/shared"), ("c", "/shared"),
+                                ("a", "/tree"), ("b", "/tree/old")))
+        reduced = plan(("a", "/shared"), ("b", "/shared"),
+                       ("a", "/tree"), ("b", "/tree/old"), ("c", "/unrelated"))
+        self.assertEqual(find_regressions(old, analyze(reduced)), [])
+        expanded = plan(("a", "/shared"), ("b", "/shared"), ("d", "/shared"),
+                        ("a", "/tree"), ("b", "/tree/old"), ("c", "/tree/new"))
+        self.assertEqual(find_regressions(old, analyze(expanded)), [
+            {"kind": "exact", "target": "/shared"},
+            {"kind": "file_ancestor", "target": "/tree"},
+        ])
+
+    def test_removing_nearest_ancestor_does_not_count_as_regression(self):
+        initial = plan(("a", "/t"), ("b", "/t/middle"), ("c", "/t/middle/child"))
+        current = analyze(plan(("a", "/t"), ("c", "/t/middle/child")))
+        self.assertTrue(compare(analyze(initial), current)["changed"])
+        self.assertEqual(find_regressions(read_targets(initial), current), [])
+
+    def test_adding_parent_above_existing_files_is_a_regression(self):
+        baseline = read_targets(plan(("a", "/test/one"), ("b", "/test/two")))
+        current = analyze(plan(("a", "/test/one"), ("b", "/test/two"), ("c", "/test")))
+        self.assertEqual(find_regressions(baseline, current), [
+            {"kind": "file_ancestor", "target": "/test"},
+        ])
+
+    def test_cli_regression_mode_is_opt_in_and_requires_baseline(self):
+        script = Path(__file__).with_name("preview.py")
+        invalid = subprocess.run([sys.executable, str(script), "--fail-on-regression"],
+                                 input=plan(), capture_output=True, timeout=5)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn(b"requires --baseline", invalid.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory, "baseline.json")
+            baseline.write_bytes(plan(("a", "/t"), ("b", "/t")))
+            cmd = [sys.executable, str(script), "--baseline", str(baseline), "--fail-on-regression"]
+            for raw, status, count in [(baseline.read_bytes(), 0, 0),
+                                       (plan(("a", "/t"), ("b", "/t"), ("c", "/t")), 1, 1),
+                                       (plan(), 0, 0), (b"bad JSON", 2, None)]:
+                with self.subTest(status=status, count=count):
+                    proc = subprocess.run(cmd, input=raw, capture_output=True, timeout=5)
+                    self.assertEqual(proc.returncode, status)
+                    report = json.loads(proc.stdout)
+                    if count is None:
+                        self.assertNotIn("regressions", report)
+                    else:
+                        self.assertEqual(len(report["regressions"]), count)
 
     def test_cli_comparison_exit_codes_and_invalid_inputs(self):
         script = Path(__file__).with_name("preview.py")
