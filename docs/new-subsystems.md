@@ -1,0 +1,170 @@
+# Kasumi Next — New Hiding & Evasion Subsystems
+
+This documents the six subsystems ported/inspired by NoMount Suite and
+ZeroMount, integrated into kasumi-next.
+
+## Modules
+
+| Module | Source | Purpose |
+|--------|--------|---------|
+| Process Camouflage | `src/core/kasumi_process_camo.[ch]` | Mask kasumi process comm as a kernel worker |
+| statx Override | `src/hooks/kasumi_statx_hook.[ch]` | Clear `STATX_ATTR_MOUNT_ROOT` to defeat reconciliation detection |
+| Property Spoofing | `src/core/kasumi_property_spoof.[ch]` | Spoof `ro.debuggable`, uname, `/proc/cmdline` |
+| d_path Cleanup | `src/core/kasumi_dpath_clean.[ch]` | Clean `/proc/PID/maps`, fd symlinks, map_files |
+| Whiteout | `src/core/kasumi_whiteout.[ch]` | Make selected paths ignore module files |
+| Conflict Resolver | `src/core/kasumi_conflict_resolver.[ch]` | Detect and shadow overlapping rules |
+
+## Feature Flags (UAPI)
+
+```c
+KSM_FEATURE_PROPERTY_SPOOF (1U << 17)
+KSM_FEATURE_UNAME_SPOOF    (1U << 18)
+KSM_FEATURE_CMDLINE_SPOOF  (1U << 19)
+KSM_FEATURE_PROCESS_CAMO   (1U << 20)
+KSM_FEATURE_WHITEOUT       (1U << 21)
+KSM_FEATURE_STATX_OVERRIDE (1U << 22)
+KSM_FEATURE_DPATH_CLEAN    (1U << 23)
+```
+
+## New IOCTLs
+
+| IOCTL | Nr | Description |
+|-------|----|-------------|
+| `KSM_IOC_SET_CAMO_RULE` | 60 | Add process camouflage rule |
+| `KSM_IOC_DEL_CAMO_RULE` | 61 | Delete process camouflage rule |
+| `KSM_IOC_SET_PROPERTY_RULE` | 63 | Add property spoof rule |
+| `KSM_IOC_DEL_PROPERTY_RULE` | 64 | Delete property spoof rule |
+| `KSM_IOC_SET_UNAME` | 65 | Set uname override |
+| `KSM_IOC_SET_CMDLINE` | 66 | Set /proc/cmdline override |
+| `KSM_IOC_ADD_WHITEOUT` | 67 | Add whiteout path |
+| `KSM_IOC_DEL_WHITEOUT` | 68 | Delete whiteout path |
+| `KSM_IOC_SET_STATX_POLICY` | 69 | statx bit clear mask |
+
+## UAPI structs (append to src/include/kasumi_uapi.h before #endif)
+
+```c
+#define KSM_FEATURE_PROPERTY_SPOOF (1U << 17)
+#define KSM_FEATURE_UNAME_SPOOF    (1U << 18)
+#define KSM_FEATURE_CMDLINE_SPOOF  (1U << 19)
+#define KSM_FEATURE_PROCESS_CAMO   (1U << 20)
+#define KSM_FEATURE_WHITEOUT       (1U << 21)
+#define KSM_FEATURE_STATX_OVERRIDE (1U << 22)
+#define KSM_FEATURE_DPATH_CLEAN    (1U << 23)
+
+#define KSM_CAMO_COMM_MAX 16
+
+struct kasumi_camo_rule {
+    __u32 flags;
+    __s32 target_uid;
+    char original_comm[KSM_CAMO_COMM_MAX];
+    char masked_comm[KSM_CAMO_COMM_MAX];
+    __u32 reserved[4];
+};
+
+#define KSM_PROP_NAME_MAX 128
+#define KSM_PROP_VALUE_MAX 92
+#define KSM_PROP_FLAG_EXACT  0x01
+#define KSM_PROP_FLAG_PREFIX 0x02
+
+struct kasumi_property_rule {
+    __u32 flags;
+    __u32 reserved;
+    char name[KSM_PROP_NAME_MAX];
+    char value[KSM_PROP_VALUE_MAX];
+};
+
+#define KSM_UTS_FIELD_MAX 65
+#define KSM_UTS_SYSNAME  (1U << 0)
+#define KSM_UTS_NODENAME (1U << 1)
+#define KSM_UTS_RELEASE  (1U << 2)
+#define KSM_UTS_VERSION  (1U << 3)
+#define KSM_UTS_MACHINE  (1U << 4)
+
+struct kasumi_uname_override {
+    __u32 flags;
+    __u32 reserved;
+    char sysname[KSM_UTS_FIELD_MAX];
+    char nodename[KSM_UTS_FIELD_MAX];
+    char release[KSM_UTS_FIELD_MAX];
+    char version[KSM_UTS_FIELD_MAX];
+    char machine[KSM_UTS_FIELD_MAX];
+};
+
+#define KSM_CMDLINE_MAX 2048
+
+struct kasumi_cmdline_override {
+    __u32 flags;
+    __u32 length;
+    char value[KSM_CMDLINE_MAX];
+};
+
+#define KSM_RULE_TYPE_WHITEOUT 0x10
+
+#define KSM_STATX_CLEAR_MOUNT_ROOT  (1U << 0)
+#define KSM_STATX_CLEAR_MOUNT_POINT (1U << 1)
+
+#define KSM_CONFLICT_OVERLAPPING_RULE 4
+
+#define KSM_IOC_SET_CAMO_RULE     _IOW(KSM_IOC_MAGIC, 60, struct kasumi_camo_rule)
+#define KSM_IOC_DEL_CAMO_RULE     _IOW(KSM_IOC_MAGIC, 61, struct kasumi_camo_rule)
+#define KSM_IOC_SET_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 63, struct kasumi_property_rule)
+#define KSM_IOC_DEL_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 64, struct kasumi_property_rule)
+#define KSM_IOC_SET_UNAME         _IOW(KSM_IOC_MAGIC, 65, struct kasumi_uname_override)
+#define KSM_IOC_SET_CMDLINE       _IOW(KSM_IOC_MAGIC, 66, struct kasumi_cmdline_override)
+#define KSM_IOC_ADD_WHITEOUT      _IOW(KSM_IOC_MAGIC, 67, struct kasumi_syscall_arg)
+#define KSM_IOC_DEL_WHITEOUT      _IOW(KSM_IOC_MAGIC, 68, struct kasumi_syscall_arg)
+#define KSM_IOC_SET_STATX_POLICY  _IOW(KSM_IOC_MAGIC, 69, __u32)
+```
+
+## Makefile
+
+Add to `src/Makefile`:
+
+```make
+kasumi-y += core/kasumi_process_camo.o
+kasumi-y += core/kasumi_property_spoof.o
+kasumi-y += core/kasumi_dpath_clean.o
+kasumi-y += core/kasumi_whiteout.o
+kasumi-y += core/kasumi_conflict_resolver.o
+kasumi-y += hooks/kasumi_statx_hook.o
+```
+
+## Module init order
+
+```
+1. kasumi_whiteout_init()
+2. kasumi_conflict_resolver_init()
+3. kasumi_statx_hook_init()          (non-fatal if unavailable)
+4. kasumi_process_camo_init()
+5. kasumi_property_spoof_init()
+6. kasumi_dpath_clean_init()
+```
+
+Exit in reverse order.
+
+## VFS hook integration points
+
+- **Lookup**: call `kasumi_whiteout_should_skip()` before redirect rules.
+- **d_path return probe**: call `kasumi_dpath_postprocess()`.
+- **/proc/<pid>/comm**: use `kasumi_camo_filter_comm()`.
+- **/proc/<pid>/status**: use `kasumi_camo_filter_status_name()`.
+- **/proc/cmdline**: use `kasumi_cmdline_get_override()`.
+- **/proc/<pid>/maps pathname**: use `kasumi_dpath_filter_maps_pathname()`.
+- **Rule add**: use `kasumi_conflict_resolve_and_add()`.
+- **Rule del**: call `kasumi_conflict_on_rule_removed()`.
+
+## Detection coverage
+
+| Detection vector | Covered by |
+|------------------|-----------|
+| `statx(STATX_ATTR_MOUNT_ROOT)` reconciliation | statx Override |
+| `/proc/self/comm` scan | Process Camouflage |
+| `/proc/self/status` Name field | Process Camouflage |
+| `uname -r` release check | Property Spoofing |
+| `/proc/cmdline` check | Property Spoofing |
+| `ro.debuggable` check | Property Spoofing |
+| `/proc/self/maps` pathname leak | d_path Cleanup |
+| `/proc/self/fd/N` readlink leak | d_path Cleanup |
+| `/proc/self/map_files/` readlink | d_path Cleanup |
+| Module mount table entries | Whiteout |
+| Overlapping module rules | Conflict Resolver |
