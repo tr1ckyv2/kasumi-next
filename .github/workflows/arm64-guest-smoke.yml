@@ -16,10 +16,8 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v5
-      - name: Test archive and serial verdict
-        run: python3 -m unittest discover -s tools/qemu_smoke
-      - name: Test offline KMI package preflight
-        run: python3 -m unittest discover -s tools/kmi_preflight
+      - name: Test offline diagnostic tools
+        run: python3 tools/offline_checks.py
       - name: Check API 19 layout in C and C++
         run: |
           cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -Isrc/include tools/qemu_smoke/api19_layout.c

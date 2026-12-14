@@ -47,3 +47,12 @@ relevant verdicts. Do not include serial numbers or credentials.
 [Offline package check options](../tools/kmi_preflight/README.md) ·
 [QEMU checks and artifacts](../tools/qemu_smoke/README.md) ·
 [Offline support summary](../tools/support_report/README.md)
+
+## Verify the offline tools
+
+Run `python3 tools/offline_checks.py` from the checkout to verify package
+preflight, mount-plan comparison, the support summary, and QEMU report parsing.
+Each suite runs in isolation; a failed or missing suite is reported without
+preventing the others from running. Use `--suite` to select a single suite.
+This step does not start QEMU, build or load Kasumi, or contact an Android device.
+The manually triggered ARM64 guest smoke workflow runs this same step first.
