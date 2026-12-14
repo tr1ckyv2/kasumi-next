@@ -27,3 +27,7 @@ uses explicit per-KMI checks; [NoMount Suite](https://github.com/Bouteillepleine
 asks for a focused report in issues; [ZeroMount](https://github.com/Enginex0/zeromount/blob/HEAD/src/logging/rotating.rs)
 bounds persistent diagnostic output. This utility combines those ideas as a
 bounded, offline summary. It does not copy any kernel or boot behavior.
+
+Matrix summaries list the KMI label and standardized status of each target
+that did not yield a package candidate. These are offline package findings,
+not evidence of a successful or failed device load.

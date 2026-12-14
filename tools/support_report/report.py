@@ -75,16 +75,21 @@ def package_summary(data):
             raise InvalidReport()
         seen = set()
         derived = dict.fromkeys(PACKAGE_ROWS, 0)
+        attention = []
         for row in rows:
             label = row.get("kernel_kmi") if isinstance(row, dict) else None
             if not isinstance(label, str) or not KMI_LABEL.fullmatch(label) or label in seen:
                 raise InvalidReport()
             seen.add(label)
-            derived[choice(row.get("status"), PACKAGE_ROWS)] += 1
+            state = choice(row.get("status"), PACKAGE_ROWS)
+            derived[state] += 1
+            if state != "candidate_found":
+                attention.append({"kmi": label, "status": state})
         complete = derived["candidate_found"] == len(rows)
         if totals != derived or data.get("status") != ("matrix_complete" if complete else "matrix_incomplete"):
             raise InvalidReport()
-        return {"scope": "matrix", "status": data["status"], "counts": totals, "checks": common}
+        return {"scope": "matrix", "status": data["status"], "counts": totals, "checks": common,
+                "attention": sorted(attention, key=lambda row: row["kmi"])}
     if data.get("kind") is not None:
         raise InvalidReport()
     status = choice(data.get("status"), DEVICE_STATES)
@@ -123,6 +128,7 @@ def render(report):
         if "counts" in p:
             lines.extend(f"  {key}: {count}" for key, count in p["counts"].items() if count)
         lines.extend(f"  {key}: {value}" for key, value in p["checks"].items())
+        lines.extend(f"  {row['kmi']}: {row['status']}" for row in p.get("attention", ()))
     q = report["stock_arm64_qemu"]
     lines.append("Stock ARM64 QEMU: " + (q["status"] if q else "not supplied"))
     if q:

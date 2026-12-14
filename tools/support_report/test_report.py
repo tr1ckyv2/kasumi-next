@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from report import InvalidReport, MAX_REPORT_BYTES, QEMU_CHECKS, load_report, package_summary, qemu_summary
+from report import InvalidReport, MAX_REPORT_BYTES, QEMU_CHECKS, load_report, package_summary, qemu_summary, render
 
 DEVICE = {"schema": 1, "runtime_load": "unmeasured", "status": "candidate_found",
           "kernel_kmi": "android16-6.12", "label_match": "passed", "elf_header": "passed"}
@@ -20,6 +20,15 @@ MATRIX = {"schema": 1, "kind": "kasumi-kmi-package-matrix", "status": "matrix_in
 class SupportTests(unittest.TestCase):
     def test_valid_matrix_recounts_all_rows(self):
         self.assertEqual(package_summary(MATRIX)["counts"]["asset_missing"], 1)
+
+    def test_matrix_identifies_problem_targets_without_raw_metadata(self):
+        missing = {**MATRIX["targets"][1], "path": "PRIVATE_PATH"}
+        result = package_summary({**MATRIX, "targets": [missing, MATRIX["targets"][0]]})
+        self.assertEqual(result["attention"], [{"kmi": "android15-6.6", "status": "asset_missing"}])
+        self.assertNotIn("PRIVATE_", json.dumps(result))
+        text = render({"package": result, "stock_arm64_qemu": None})
+        self.assertIn("android15-6.6: asset_missing", text)
+        self.assertIn("Android device compatibility: unmeasured", text)
 
     def test_matrix_rejects_duplicate_targets_and_tampered_counts(self):
         for report in ({**MATRIX, "targets": [MATRIX["targets"][0]] * 2},
