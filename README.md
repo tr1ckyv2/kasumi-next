@@ -6,6 +6,8 @@ It provides path redirection, hiding, directory merge/injection, and scoped proc
 
 中文版本：[README.zh-CN.md](./README.zh-CN.md)
 
+[Compatibility and package verification](./docs/compatibility-evidence.md)
+
 ## Status
 
 - Repository type: LKM, not an in-tree kernel patch set
