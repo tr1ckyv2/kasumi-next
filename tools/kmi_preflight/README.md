@@ -225,7 +225,7 @@ Without a policy the explicit PEM remains the operator's trust decision.
 A PEM or trust policy supplied by the same untrusted ZIP is not independent.
 
 For a build record obtained separately, `create ... --build-record record.json`
-signable manifest schema 2 binds the hash of the exact record bytes. The record
+creates a signable schema 2 manifest that binds the hash of the exact record bytes. The record
 must be a JSON object with `schema: 1`, `kind: "kasumi-offline-build-record"`,
 `package_sha256`, `source_commit`, `kernel_revisions`, `toolchain_sha256`, and
 `inputs_sha256`. The package digest, source and kernel revisions must match the

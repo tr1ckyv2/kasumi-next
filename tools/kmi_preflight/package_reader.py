@@ -47,7 +47,9 @@ def check_directory_budget(stream):
     size = stream.seek(0, os.SEEK_END)
     offset = max(size - (65535 + 22), 0)
     stream.seek(offset)
-    tail = stream.read()
+    tail = stream.read(size - offset)
+    if len(tail) != size - offset:
+        raise BadZipFile("ZIP size changed during index check")
     marker = b"PK\x05\x06"
     index = len(tail) - 22
     if index < 0 or tail[index:index + 4] != marker or tail[-2:] != b"\0\0":
