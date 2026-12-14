@@ -1,10 +1,12 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
-from preview import analyze, InvalidPlan, MAX_BYTES
+from preview import analyze, compare, InvalidPlan, MAX_BYTES
 
 
 def plan(*pairs):
@@ -66,6 +68,63 @@ class PreviewTests(unittest.TestCase):
             analyze(b" " * (MAX_BYTES + 1))
         with self.assertRaisesRegex(InvalidPlan, "too many operations"):
             analyze(plan(*(("a", f"/t/{n}") for n in range(10_001))))
+
+    def test_comparison_distinguishes_new_resolved_changed_and_unchanged(self):
+        shared = (("a", "/stable"), ("b", "/stable"))
+        baseline = analyze(plan(*shared, ("a", "/gone"), ("b", "/gone"),
+                                ("a", "/parent"), ("b", "/parent/old")))
+        current = analyze(plan(("b", "/new"), ("a", "/new"), *reversed(shared),
+                               ("a", "/parent"), ("c", "/parent/other")))
+        self.assertEqual(compare(baseline, current), {
+            "new": [{"kind": "exact", "target": "/new"}],
+            "resolved": [{"kind": "exact", "target": "/gone"}],
+            "changed": [{"kind": "file_ancestor", "target": "/parent"}],
+            "unchanged": 1,
+        })
+
+    def test_exact_and_ancestor_at_same_path_stay_separate(self):
+        baseline = analyze(plan(("a", "/t"), ("b", "/t"), ("c", "/t/x")))
+        current = analyze(plan(("a", "/t"), ("c", "/t/x")))
+        self.assertEqual(compare(baseline, current), {
+            "new": [], "resolved": [{"kind": "exact", "target": "/t"}],
+            "changed": [{"kind": "file_ancestor", "target": "/t"}], "unchanged": 0,
+        })
+
+    def test_cli_comparison_exit_codes_and_invalid_inputs(self):
+        script = Path(__file__).with_name("preview.py")
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory, "baseline.json")
+            def run(path, current):
+                proc = subprocess.run([sys.executable, str(script), "--baseline", str(path)],
+                                      input=current, capture_output=True, timeout=5)
+                return proc.returncode, json.loads(proc.stdout)
+
+            baseline.write_bytes(plan(("a", "/t"), ("b", "/t")))
+            code, result = run(baseline, plan())
+            self.assertEqual(code, 0)
+            self.assertEqual(result["comparison"]["resolved"], [{"kind": "exact", "target": "/t"}])
+            code, result = run(baseline, baseline.read_bytes())
+            self.assertEqual(code, 1)
+            self.assertEqual(result["comparison"]["unchanged"], 1)
+            code, result = run(baseline, b"bad JSON")
+            self.assertEqual((code, result["input"]), (2, "current"))
+            self.assertNotIn("comparison", result)
+            baseline.write_bytes(b"bad JSON")
+            code, result = run(baseline, plan())
+            self.assertEqual((code, result["input"]), (2, "baseline"))
+            code, result = run(Path(directory, "missing.json"), plan())
+            self.assertEqual((code, result["input"]), (2, "baseline"))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX named pipes")
+    def test_baseline_named_pipe_is_rejected_without_waiting(self):
+        script = Path(__file__).with_name("preview.py")
+        with tempfile.TemporaryDirectory() as directory:
+            fifo = Path(directory, "not-a-plan")
+            os.mkfifo(fifo)
+            proc = subprocess.run([sys.executable, str(script), "--baseline", str(fifo)],
+                                  input=plan(), capture_output=True, timeout=5)
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(json.loads(proc.stdout)["input"], "baseline")
 
     def test_cli_exit_codes_with_nonexistent_targets(self):
         script = Path(__file__).with_name("preview.py")

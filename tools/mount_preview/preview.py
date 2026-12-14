@@ -2,7 +2,9 @@
 """Report conflicts between declared file targets without accessing them."""
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 import unicodedata
 
@@ -96,13 +98,63 @@ def analyze(raw):
             "live_mounts": "not_inspected"}
 
 
+def conflict_index(report):
+    entries = {("exact", row["target"]): row for row in report["exact_conflicts"]}
+    entries.update({("file_ancestor", row["ancestor"]): row
+                    for row in report["file_ancestor_conflicts"]})
+    return entries
+
+
+def compare(baseline, current):
+    old, new = conflict_index(baseline), conflict_index(current)
+    changes = {"new": [], "resolved": [], "changed": []}
+    unchanged = 0
+    for kind, path in sorted(old.keys() | new.keys()):
+        key = (kind, path)
+        if key not in old:
+            outcome = "new"
+        elif key not in new:
+            outcome = "resolved"
+        elif old[key] != new[key]:
+            outcome = "changed"
+        else:
+            unchanged += 1
+            continue
+        changes[outcome].append({"kind": kind, "target": path})
+    return dict(changes, unchanged=unchanged)
+
+
+def read_baseline(path):
+    # Do not wait on a pipe or read a device when a regular plan was expected.
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise InvalidPlan("expected a regular baseline plan file")
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise InvalidPlan("expected a regular baseline plan file")
+        return stream.read(MAX_BYTES + 1)
+
+
 def main():
-    argparse.ArgumentParser(description=__doc__, epilog="Read a JSON plan from standard input.").parse_args()
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Read the current JSON plan from standard input.")
+    parser.add_argument("--baseline", metavar="PLAN",
+                        help="compare against an earlier JSON plan file")
+    args = parser.parse_args()
+    stage = "baseline" if args.baseline is not None else "current"
     try:
+        baseline = analyze(read_baseline(args.baseline)) if stage == "baseline" else None
+        stage = "current"
         report = analyze(sys.stdin.buffer.read(MAX_BYTES + 1))
+        if baseline is not None:
+            report["comparison"] = compare(baseline, report)
     except (InvalidPlan, OSError) as exc:
-        print(json.dumps({"schema": 1, "status": "invalid_plan", "error": str(exc),
-                          "live_mounts": "not_inspected"}))
+        error = {"schema": 1, "status": "invalid_plan",
+                 "error": exc.strerror if isinstance(exc, OSError) else str(exc),
+                 "live_mounts": "not_inspected"}
+        if args.baseline is not None:
+            error["input"] = stage
+        print(json.dumps(error))
         return 2
     print(json.dumps(report, indent=2))
     return 1 if report["status"] == "conflicts_found" else 0

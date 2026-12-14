@@ -34,3 +34,20 @@ python3 -m unittest discover -s tools/mount_preview
 Directories, symlinks, aliases, Android namespaces and live rules are out of
 scope. A clean result is not a guarantee that a mount can be applied. There
 is no automatic conflict resolution or Kagami WebUI integration in this prototype.
+
+## Compare two plans
+
+```sh
+python3 tools/mount_preview/preview.py --baseline before.json < after.json
+```
+
+The report still describes the current plan. Its optional `comparison` lists
+new and resolved conflict groups, groups whose owning modules or descendants
+changed, and a count of unchanged groups. Exact conflicts are tracked per
+file; file/directory conflicts are tracked per declared file ancestor. Input
+order does not affect the comparison.
+
+Both inputs use the same limits. If either cannot be validated, the command
+returns exit 2 and names the invalid input without reporting a partial
+comparison. The other exit codes still describe the **current** plan: an
+unchanged conflict still returns 1, while a fully resolved plan returns 0.
