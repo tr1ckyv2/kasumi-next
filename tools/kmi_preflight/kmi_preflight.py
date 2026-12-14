@@ -9,6 +9,8 @@ import stat
 import struct
 import sys
 import zlib
+
+from text_report import format_preflight
 from zipfile import BadZipFile, ZipFile
 
 from elf_modinfo import read_modinfo
@@ -242,6 +244,8 @@ def main():
     p.add_argument("--inspect-modinfo", action="store_true",
                    help="read allowlisted module metadata without loading a module")
     p.add_argument("--expected-sha256", help="trusted 64-digit SHA-256 of the entire ZIP")
+    p.add_argument("--format", choices=("json", "text"), default="json",
+                   help="output JSON (default) or a readable text report")
     args = p.parse_args()
     if args.expected_sha256 is not None and not SHA256_PATTERN.fullmatch(args.expected_sha256):
         p.error("--expected-sha256 must be exactly 64 hexadecimal digits")
@@ -265,7 +269,7 @@ def main():
     except (OSError, BadZipFile, RuntimeError, NotImplementedError):
         print("Cannot read the supplied ZIP or module entry.", file=sys.stderr)
         return 2
-    print(json.dumps(result, indent=2))
+    print(format_preflight(result) if args.format == "text" else json.dumps(result, indent=2))
     if args.check_vermagic and result.get("vermagic_check") != "passed":
         return 1
     return 0 if result["status"] in {"candidate_found", "matrix_complete"} else 1

@@ -8,6 +8,8 @@ import sys
 from zipfile import BadZipFile, ZipFile
 import zlib
 
+from text_report import format_comparison
+
 from kmi_preflight import CRC_CHUNK, MAX_VERIFIED_MEMBER_BYTES, TARGETS, is_arm64_module, member_name
 
 
@@ -74,13 +76,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("before", type=Path)
     p.add_argument("after", type=Path)
+    p.add_argument("--format", choices=("json", "text"), default="json",
+                   help="output JSON (default) or a readable text report")
     args = p.parse_args()
     try:
         result = compare(args.before, args.after)
     except (OSError, BadZipFile, UnicodeError, NotImplementedError):
         print("Cannot read one of the supplied ZIP archives.", file=sys.stderr)
         return 2
-    print(json.dumps(result, indent=2))
+    print(format_comparison(result) if args.format == "text" else json.dumps(result, indent=2))
     return 1 if result["counts"]["unmeasured"] else 0
 
 

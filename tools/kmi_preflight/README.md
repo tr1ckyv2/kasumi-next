@@ -100,3 +100,18 @@ If metadata is missing, unrecognized or different, the strict check returns
 exit 1 with `unmeasured` or `failed` as appropriate. A match confirms only
 metadata consistency: it does not verify device loading, symbols, signatures,
 or runtime support.
+
+## Save a readable report in Termux
+
+JSON remains the default for scripts. Add `--format text` to the preflight
+or package comparison to save a readable report without changing exit codes.
+For example, when Termux already has access to Downloads:
+
+```sh
+python3 tools/kmi_preflight/kmi_preflight.py \
+  --package /sdcard/Download/kasumi-lkm.zip --matrix-only --verify-crc --format text \
+  > /sdcard/Download/kasumi-package-check.txt
+```
+
+Optional SHA-256 and vermagic results are included only when requested.
+Neither format implies that a device can load the module.
