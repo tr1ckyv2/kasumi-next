@@ -346,6 +346,13 @@ the numeric flags after ADD, MERGE, and HIDE records.
 - `tools/`: diagnostic tools
 - `.github/workflows/`: multi-KMI build/release pipeline
 
+## Credits
+
+- [Anatdx and contributors](https://github.com/Rouyashiki/Kasumi) for the original Kasumi project (formerly HymoFS), on which Kasumi Next is based.
+- [NoMount](https://github.com/maxsteeel/nomount) for the per-KMI verification reference.
+- [NoMount Suite](https://github.com/Bouteillepleine/NoMount-Suite) for its focused bug-reporting approach.
+- [ZeroMount](https://github.com/Enginex0/zeromount) for its approach to keeping diagnostic output bounded.
+
 ## License
 
 - SPDX: `Apache-2.0 OR GPL-2.0`
