@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Report conflicts between declared file targets without accessing them."""
 import argparse
+from hashlib import sha256
 import json
 import os
 import re
@@ -83,6 +84,35 @@ def read_targets(raw):
             raise InvalidPlan(f"operation {index}: repeated module and target")
         owners.add(module)
     return targets
+
+
+
+def semantic_fingerprint(targets):
+    """Hash the schema-1 unordered set of validated (target, module) declarations."""
+    digest = sha256(b"kasumi-mount-plan-schema-1\0")
+    for target in sorted(targets):
+        # NUL is excluded by both field validators. Paths are not normalized.
+        encoded = target.encode("utf-8")
+        for module in sorted(targets[target]):
+            digest.update(encoded)
+            digest.update(b"\0")
+            digest.update(module.encode("ascii"))
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def declaration_delta(baseline, current):
+    """The plan describes declarations, not priorities or actual mount state."""
+    # Count overlap without flattening either plan or allocating per-target sets.
+    shared = 0
+    for target, owners in current.items():
+        previous = baseline.get(target)
+        if previous is not None:
+            small, large = (owners, previous) if len(owners) <= len(previous) else (previous, owners)
+            shared += sum(module in large for module in small)
+    added = sum(map(len, current.values())) - shared
+    removed = sum(map(len, baseline.values())) - shared
+    return {"added": added, "removed": removed, "equal": added == 0 and removed == 0}
 
 
 def analyze_targets(targets):
@@ -182,9 +212,12 @@ def main():
     try:
         baseline_targets = read_targets(read_regular_input(args.baseline, "baseline plan")) if stage == "baseline" else None
         stage = "current"
-        report = analyze(sys.stdin.buffer.read(MAX_BYTES + 1))
+        current_targets = read_targets(sys.stdin.buffer.read(MAX_BYTES + 1))
+        report = analyze_targets(current_targets)
+        report["plan_semantic_sha256"] = semantic_fingerprint(current_targets)
         if baseline_targets is not None:
             report["comparison"] = compare(analyze_targets(baseline_targets), report)
+            report["declaration_delta"] = declaration_delta(baseline_targets, current_targets)
             if args.fail_on_regression:
                 report["regressions"] = find_regressions(baseline_targets, report)
     except (InvalidPlan, OSError) as exc:

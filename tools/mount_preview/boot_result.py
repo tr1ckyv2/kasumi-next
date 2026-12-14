@@ -7,7 +7,7 @@ import sys
 
 from preview import (
     InvalidPlan, MAX_BYTES, MAX_OPERATIONS, MODULE_ID, read_regular_input, read_targets,
-    reject_constant, unique_object, validate_target,
+    reject_constant, semantic_fingerprint, unique_object, validate_target,
 )
 
 STATES = ("applied", "skipped", "failed")
@@ -60,7 +60,8 @@ def report(plan, observations, boot_id):
             totals[state] += 1
             operations.append({"module": module, "target": target, "state": state, "reason": reason})
     return {"schema": 1, "kind": "mount-boot-result", "boot_id": boot_id,
-            "plan_sha256": digest, "totals": totals, "operations": operations}
+            "plan_sha256": digest, "plan_semantic_sha256": semantic_fingerprint(targets),
+            "totals": totals, "operations": operations}
 
 
 def main():

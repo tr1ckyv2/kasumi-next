@@ -104,3 +104,17 @@ explicit applied/skipped result, 1 means there are failed/unknown entries, and
 queries the kernel, or changes a mount. It does not collect observations on
 the device. The matching Kagami WebUI preview can open `boot-result.json`
 locally; imported reports are clearly separate from live and boot indicators.
+
+### Comparing declarations, not formatting
+
+The schema-1 preview emits `plan_semantic_sha256` over the unordered set of
+validated declarations. JSON whitespace and declaration order do not affect it;
+module IDs and target text are hashed exactly, without path or Unicode
+normalization. With a baseline, `declaration_delta` counts added and removed
+(module, target) pairs, including changes that did not introduce a conflict.
+
+Boot comparison still requires the SHA-256 of the **exact** plan bytes. Its
+reported semantic fingerprint never authorizes accepting another plan for an
+observation. Both fingerprints are local correlation values, not proof of
+authenticity, runtime compatibility or application. Do not include raw
+fingerprints or paths in public support summaries.

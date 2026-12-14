@@ -32,6 +32,18 @@ class BootResultTest(unittest.TestCase):
         self.assertEqual(result["totals"], dict(applied=1, skipped=1, failed=1, unknown=1))
         self.assertEqual([row["state"] for row in result["operations"]], ["failed", "applied", "skipped", "unknown"])
 
+    def test_semantic_fingerprint_does_not_replace_exact_boot_binding(self):
+        first = self.compare()
+        doc = json.loads(self.plan)
+        doc["operations"].reverse()
+        second_bytes = json.dumps(doc, indent=2).encode()
+        with self.assertRaises(InvalidPlan):
+            report(second_bytes, json.dumps(self.evidence).encode(), "boot-a")
+        self.evidence["plan_sha256"] = hashlib.sha256(second_bytes).hexdigest()
+        second = report(second_bytes, json.dumps(self.evidence).encode(), "boot-a")
+        self.assertNotEqual(first["plan_sha256"], second["plan_sha256"])
+        self.assertEqual(first["plan_semantic_sha256"], second["plan_semantic_sha256"])
+
     def test_rejects_wrong_boot_or_plan(self):
         for key in ("boot_id", "plan_sha256"):
             with self.subTest(key=key):

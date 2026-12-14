@@ -154,6 +154,20 @@ class PreviewTests(unittest.TestCase):
                     else:
                         self.assertEqual(len(report["regressions"]), count)
 
+    def test_formatting_order_and_real_declaration_edits(self):
+        from preview import declaration_delta, semantic_fingerprint
+
+        source = plan(("qa", "/file"), ("qa2", "/file"), ("qa", "/é"))
+        reordered = b"  " + plan(("qa", "/é"), ("qa2", "/file"), ("qa", "/file")) + b"\n"
+        changed = plan(("qa", "/file"), ("qa2", "/file"), ("qa", "/e\u0301"))
+        targets = read_targets(source)
+        self.assertEqual(semantic_fingerprint(targets), semantic_fingerprint(read_targets(reordered)))
+        self.assertNotEqual(semantic_fingerprint(targets), semantic_fingerprint(read_targets(changed)))
+        self.assertEqual(declaration_delta(targets, read_targets(reordered)),
+                         {"added": 0, "removed": 0, "equal": True})
+        self.assertEqual(declaration_delta(targets, read_targets(changed)),
+                         {"added": 1, "removed": 1, "equal": False})
+
     def test_cli_comparison_exit_codes_and_invalid_inputs(self):
         script = Path(__file__).with_name("preview.py")
         with tempfile.TemporaryDirectory() as directory:
