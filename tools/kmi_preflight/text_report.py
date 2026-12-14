@@ -62,6 +62,7 @@ def format_comparison(result):
     lines = ["Kasumi Next | Offline package comparison"]
     lines.extend(line(key.capitalize().replace("_", " "), count)
                  for key, count in result["counts"].items())
+    lines.append(line("Regressed targets", result.get("regressed_targets", 0)))
     lines.append("")
     for row in result["targets"]:
         detail = (f" (before: {readable(row['before']['status'])}; "

@@ -67,9 +67,12 @@ def compare(before, after):
         status = change(old[target], new[target])
         counts[status] += 1
         rows.append({"kernel_kmi": target, "difference": status,
-                     "before": old[target], "after": new[target]})
+                     "before": old[target], "after": new[target],
+                     "regressed": old[target]["status"] == "verified_bytes" and
+                                  new[target]["status"] != "verified_bytes"})
     return {"schema": 1, "kind": "kasumi-kmi-package-diff", "counts": counts,
-            "runtime_load": "unmeasured", "targets": rows}
+            "runtime_load": "unmeasured", "targets": rows,
+            "regressed_targets": sum(row["regressed"] for row in rows)}
 
 
 def main():

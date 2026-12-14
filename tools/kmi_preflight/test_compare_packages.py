@@ -33,6 +33,8 @@ class PackageDiffTest(unittest.TestCase):
         self.assertEqual(result["counts"], {"unchanged": 1, "changed": 1, "added": 1,
                                           "removed": 1, "absent_both": 4, "unmeasured": 0})
         self.assertEqual(result["runtime_load"], "unmeasured")
+        self.assertEqual(result["regressed_targets"], 1)
+        self.assertEqual(sum(row["regressed"] for row in result["targets"]), 1)
         row = next(r for r in result["targets"] if r["kernel_kmi"] == fixed)
         self.assertEqual(row["before"]["sha256"], row["after"]["sha256"])
 
@@ -42,6 +44,7 @@ class PackageDiffTest(unittest.TestCase):
         result = compare(old, fixture([]))
         self.assertEqual(result["counts"]["removed"], 0)
         self.assertEqual(result["counts"]["unmeasured"], 1)
+        self.assertEqual(result["regressed_targets"], 0)
         over = compare(fixture([(target, elf())]), fixture([(target, elf(62))]))
         row = next(r for r in over["targets"] if r["kernel_kmi"] == target)
         self.assertEqual((row["difference"], row["after"]["status"]),

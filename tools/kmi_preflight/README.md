@@ -141,3 +141,8 @@ checked or that a module will load. QGKI-tagged releases are reported separately
 the tool does not infer an Android KMI generation or a matching asset from an
 OEM suffix. Exit **0** means a listed label, **1** means no listed label, and
 **2** means invalid arguments. Package-only flags cannot be combined with this mode.
+
+Package comparison marks a target as regressed when previously verified bytes
+are now missing or cannot be verified. This does not measure device loading,
+ABI compatibility, or release authenticity. The version-1 JSON includes
+`regressed` per target and the aggregate `regressed_targets`.
