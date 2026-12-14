@@ -30,6 +30,8 @@ def format_preflight(result):
             "Package check: not requested. Device load: unmeasured.",
         ])
     lines = ["Kasumi Next | Offline package preflight", line("Result", result["status"])]
+    if "reason" in result:
+        lines.append(line("Reason", result["reason"]))
     if "package_sha256_check" in result:
         lines.append(line("ZIP SHA-256", result["package_sha256_check"]))
     if "package_sha256" in result:
@@ -63,10 +65,18 @@ def format_comparison(result):
     lines.extend(line(key.capitalize().replace("_", " "), count)
                  for key, count in result["counts"].items())
     lines.append(line("Regressed targets", result.get("regressed_targets", 0)))
+    coverage = result.get("required_coverage")
+    if coverage:
+        lines.append(line("Required coverage", coverage["status"]))
+        if coverage["unverified_targets"]:
+            lines.append("Unverified targets: " + ", ".join(coverage["unverified_targets"]))
     lines.append("")
     for row in result["targets"]:
         detail = (f" (before: {readable(row['before']['status'])}; "
                   f"after: {readable(row['after']['status'])})")
         lines.append(f"{row['kernel_kmi']}: {readable(row['difference'])}{detail}")
+        if row.get("metadata_difference"):
+            lines.append("  Metadata: " + ", ".join(
+                f"{key} {readable(value)}" for key, value in row["metadata_difference"].items()))
     lines += ["", "Device load: unmeasured. No module was loaded."]
     return "\n".join(lines)

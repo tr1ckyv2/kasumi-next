@@ -171,3 +171,39 @@ and timestamps are not included. Successful verification authenticates the
 signed claims against the supplied key and binds them to the package bytes.
 It does not independently prove how the package was built, inspect its kernel
 modules, or measure runtime compatibility.
+
+### Bounded package inventory and comparison
+
+The regular-file ZIP inputs are inspected without extraction. The preflight and
+comparison tools cap the input at 256 MiB, the conventional central directory at
+1 MiB and 2,048 entries, and eligible distinct target members at 96 MiB total
+(16 MiB per fully verified member). ZIP64 indexes are not accepted; a small ZIP
+can still contain a member with a ZIP64 local header. Budget refusals return
+status `package_budget_exceeded` and never report a runtime verdict.
+
+For a combined matrix, CRC and embedded-label check:
+
+```sh
+python3 tools/kmi_preflight/kmi_preflight.py --package current.zip --matrix-only \
+  --verify-crc --check-vermagic
+```
+
+Use an independently trusted `--expected-sha256` to also check the ZIP digest.
+Hashing the original ZIP is separate from reading its decompressed members;
+CRC and metadata share each member stream. For a richer diff:
+
+```sh
+python3 tools/kmi_preflight/compare_packages.py previous.zip current.zip \
+  --inspect-modinfo --require-all-targets --format text
+```
+
+Metadata is optional and reports a missing field as unmeasured. Required
+coverage concerns the newer ZIP independently of regressions: a target absent
+from both is not a regression, but still causes the strict check to return 1.
+None of these checks establishes device runtime compatibility.
+
+Edit the canonical target list in `kmi_targets.json` before changing the
+published catalog. Use `matrix_consistency.py --emit workflow` or
+`--emit guide` to produce checked snippets; run the unqualified command to
+audit that the two checked-in definitions match. It does not edit a workflow
+or trigger a build.

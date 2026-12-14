@@ -11,7 +11,8 @@ import sys
 import zlib
 
 from text_report import format_preflight
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile
+from package_reader import PackageBudgetError, open_package, package_stream
 
 from elf_modinfo import read_modinfo
 
@@ -19,10 +20,25 @@ MAX_VERIFIED_MEMBER_BYTES = 16 * 1024 * 1024
 CRC_CHUNK = 64 * 1024
 MAX_HASHED_PACKAGE_BYTES = 256 * 1024 * 1024
 SHA256_PATTERN = re.compile(r"[0-9a-fA-F]{64}")
-TARGETS = {
-    "android12-5.10", "android13-5.10", "android13-5.15", "android14-5.15",
-    "android14-6.1", "android15-6.6", "android16-6.12", "android17-6.18",
-}
+def load_targets(path):
+    with path.open("rb") as stream:
+        raw = stream.read(8193)
+    if len(raw) > 8192:
+        raise ValueError("KMI target catalog exceeds local limit")
+    data = json.loads(raw)
+    if (not isinstance(data, dict) or set(data) != {"schema", "targets"}
+            or type(data["schema"]) is not int or data["schema"] != 1):
+        raise ValueError("unsupported KMI target catalog")
+    targets = data["targets"]
+    if (not isinstance(targets, list) or not 1 <= len(targets) <= 64
+            or not all(isinstance(target, str) and re.fullmatch(r"android[0-9]{2}-[0-9]{1,2}\.[0-9]{1,2}", target)
+                       for target in targets)
+            or targets != sorted(set(targets))):
+        raise ValueError("expected sorted unique KMI targets")
+    return frozenset(targets)
+
+
+TARGETS = load_targets(Path(__file__).with_name("kmi_targets.json"))
 RELEASE = re.compile(
     r"(?P<family>[0-9]{1,3}\.[0-9]{1,3})\.[0-9]{1,6}"
     r"-android(?P<android>[0-9]{1,3})-(?P<gen>[0-9]{1,10})(?:[-+][A-Za-z0-9+._-]*)?"
@@ -90,6 +106,10 @@ def inspect_member_crc(archive, matches):
 
 
 def inspect_entry(archive, matches, verify_crc, inspect_modinfo):
+    if verify_crc and inspect_modinfo and len(matches) == 1:
+        # One member open/decompression instead of a full CRC stream followed
+        # by a second read for metadata. Read to EOF before accepting either.
+        return inspect_verified_metadata(archive, matches[0])
     result = inspect_member(archive, matches, verify_crc)
     if not inspect_modinfo:
         return result
@@ -103,20 +123,40 @@ def inspect_entry(archive, matches, verify_crc, inspect_modinfo):
             blob = module.read(MAX_VERIFIED_MEMBER_BYTES + 1)
     except (OSError, BadZipFile, EOFError, RuntimeError, NotImplementedError, zlib.error):
         return dict(result, modinfo_state="unreadable")
+    return with_modinfo(result, blob)
+
+
+def with_modinfo(result, blob):
     state, fields = read_modinfo(blob)
-    report = dict(result, modinfo_state=state)
-    if fields:
-        report["modinfo"] = fields
-    return report
+    return dict(result, modinfo_state=state, **({"modinfo": fields} if fields else {}))
+
+
+def inspect_verified_metadata(archive, info):
+    result = {"label_match": "passed", "elf_header": "unmeasured",
+              "crc_integrity": "unmeasured", "modinfo_state": "unmeasured"}
+    if info.file_size > MAX_VERIFIED_MEMBER_BYTES:
+        return dict(result, status="asset_size_limit")
+    if info.is_dir() or stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG):
+        return dict(result, status="invalid_elf_header", elf_header="failed")
+    try:
+        with archive.open(info) as module:
+            header = module.read(64)
+            if not is_arm64_module(info, header):
+                return dict(result, status="invalid_elf_header", elf_header="failed")
+            result["elf_header"] = "passed"
+            blob = module.read(MAX_VERIFIED_MEMBER_BYTES - len(header))
+            if len(blob) + len(header) != info.file_size or module.read(1):
+                return dict(result, status="asset_integrity_failed", crc_integrity="failed")
+    except (BadZipFile, EOFError, zlib.error):
+        return dict(result, status="asset_integrity_failed", crc_integrity="failed")
+    except (OSError, RuntimeError, NotImplementedError):
+        return dict(result, status="asset_unreadable")
+    return with_modinfo(dict(result, status="candidate_found", crc_integrity="passed"), header + blob)
 
 
 def inspect_matrix(package, verify_crc=False, inspect_modinfo=False):
     targets = sorted(TARGETS)
-    entries = {member_name(target): [] for target in targets}
-    with ZipFile(package) as archive:
-        for info in archive.infolist():
-            if info.filename in entries:
-                entries[info.filename].append(info)
+    with open_package(package, map(member_name, targets), MAX_VERIFIED_MEMBER_BYTES) as (archive, entries):
         rows = []
         for target in targets:
             member = member_name(target)
@@ -194,9 +234,8 @@ def inspect(package, release, machine, verify_crc=False, inspect_modinfo=False):
         return dict(result, status=label["status"])
     member = member_name(label["kernel_kmi"])
     result["expected_member"] = member
-    with ZipFile(package) as archive:
-        matches = [info for info in archive.infolist() if info.filename == member]
-        result.update(inspect_entry(archive, matches, verify_crc, inspect_modinfo))
+    with open_package(package, (member,), MAX_VERIFIED_MEMBER_BYTES) as (archive, entries):
+        result.update(inspect_entry(archive, entries[member], verify_crc, inspect_modinfo))
     return result
 
 
@@ -204,7 +243,7 @@ def check_package_sha256(package, expected, inspect_zip):
     """Check a stable file and inspect the same open file if verification passes."""
     digest = hashlib.sha256()
     total = 0
-    with package.open("rb") as source:
+    with package_stream(package) as source:
         while chunk := source.read(CRC_CHUNK):
             total += len(chunk)
             if total > MAX_HASHED_PACKAGE_BYTES:
@@ -304,7 +343,12 @@ def main():
 
         result = (check_package_sha256(args.package, args.expected_sha256, inspect_zip)
                   if args.expected_sha256 is not None else inspect_zip(args.package))
-    except (OSError, BadZipFile, RuntimeError, NotImplementedError):
+    except PackageBudgetError as error:
+        result = {"schema": 1, "status": "package_budget_exceeded", "reason": error.reason,
+                  "runtime_load": "unmeasured"}
+        print(format_preflight(result) if args.format == "text" else json.dumps(result))
+        return 1
+    except (OSError, BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error):
         print("Cannot read the supplied ZIP or module entry.", file=sys.stderr)
         return 2
     print(format_preflight(result) if args.format == "text" else json.dumps(result, indent=2))

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check that the static build matrix, package checker, and docs agree on KMI labels."""
+import argparse
 import json
 from pathlib import Path
 import re
@@ -93,6 +94,19 @@ def audit(root):
 
 
 def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--emit", choices=("workflow", "guide"))
+    emit = args.parse_args().emit
+    if emit == "workflow":
+        print("        kmi:")
+        for target in sorted(TARGETS):
+            print(f"          - {target}")
+        return 0
+    if emit == "guide":
+        print(GUIDE_HEADING + "\n")
+        for target in sorted(TARGETS):
+            print(f"- `{target}`")
+        return 0
     try:
         result = audit(ROOT)
     except (OSError, ValueError) as exc:

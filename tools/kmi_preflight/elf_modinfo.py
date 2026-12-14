@@ -44,7 +44,7 @@ def read_modinfo(blob):
             continue
         if value is not None or stype != 1 or length > MAX_MODINFO or start + length > len(blob):
             return "malformed", {}
-        value = blob[start:start + length]
+        value = bytes(blob[start:start + length])
     if value is None or not value:
         return "missing", {}
     if not value.endswith(b"\0"):
