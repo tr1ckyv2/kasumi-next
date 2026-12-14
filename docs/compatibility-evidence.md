@@ -45,4 +45,5 @@ commit if known, the target device's kernel release and architecture, and the
 relevant verdicts. Do not include serial numbers or credentials.
 
 [Offline package check options](../tools/kmi_preflight/README.md) ·
-[QEMU checks and artifacts](../tools/qemu_smoke/README.md)
+[QEMU checks and artifacts](../tools/qemu_smoke/README.md) ·
+[Offline support summary](../tools/support_report/README.md)
