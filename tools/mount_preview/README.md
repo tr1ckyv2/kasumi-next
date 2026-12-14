@@ -1,0 +1,36 @@
+# Offline mount target preview
+
+Compare declared **file** targets before submitting a module plan. This prototype
+reads only the supplied JSON. It never touches the target paths, checks live
+mounts, talks to the kernel, or changes module priority. It has no runtime
+dependencies beyond Python 3.
+
+```json
+{
+  "schema": 1,
+  "operations": [
+    {"module": "qa-alpha", "target": "/synthetic/etc/sample.json"},
+    {"module": "qa-beta", "target": "/synthetic/etc/sample.json"}
+  ]
+}
+```
+
+Save the example as `plan.json` and run:
+
+```sh
+python3 tools/mount_preview/preview.py < plan.json
+python3 -m unittest discover -s tools/mount_preview
+```
+
+- `exact_conflicts` groups different modules declaring the same file target.
+- `file_ancestor_conflicts` groups affected targets by their nearest declared file
+  ancestor. Sharing a parent directory alone is not a conflict.
+- Exit **0**: no conflicts in these declarations; **1**: at least one conflict;
+  **2**: invalid or unreadable input. All verdicts use JSON.
+- Input limits: 1 MiB, 10,000 operations, 128 path components per target.
+  Duplicate operation rows, relative or ambiguous paths, and unknown schema
+  fields are rejected. Paths are case-sensitive and are not normalized.
+
+Directories, symlinks, aliases, Android namespaces and live rules are out of
+scope. A clean result is not a guarantee that a mount can be applied. There
+is no automatic conflict resolution or Kagami WebUI integration in this prototype.
