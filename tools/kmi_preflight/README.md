@@ -127,3 +127,17 @@ labels, and compatibility guide. Exit **1** flags drift and names which lists
 are missing targets; exit **2** flags an unreadable or malformed source.
 The existing offline preflight unit-test discovery includes the same check.
 It does not run a build or establish kernel compatibility.
+
+## Check a kernel label without a ZIP
+
+```sh
+python3 tools/kmi_preflight/kmi_preflight.py --device-only --format text \
+  --kernel-release "$(uname -r)" --machine "$(uname -m)"
+```
+
+Run this on the target device or substitute its captured values. A known label
+means it is listed in this project's package catalog, not that a package was
+checked or that a module will load. QGKI-tagged releases are reported separately;
+the tool does not infer an Android KMI generation or a matching asset from an
+OEM suffix. Exit **0** means a listed label, **1** means no listed label, and
+**2** means invalid arguments. Package-only flags cannot be combined with this mode.

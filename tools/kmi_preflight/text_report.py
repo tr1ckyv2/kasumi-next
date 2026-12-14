@@ -8,6 +8,8 @@ STATUS = {
     "matrix_complete": "matrix complete",
     "matrix_incomplete": "matrix incomplete",
     "package_sha256_mismatch": "ZIP SHA-256 mismatch",
+    "known_catalog_label": "KMI label listed in the package catalog",
+    "qgki_not_in_catalog": "QGKI label not in the package catalog",
 }
 
 
@@ -20,6 +22,13 @@ def line(label, value):
 
 
 def format_preflight(result):
+    if result.get("kind") == "kasumi-kmi-device-label":
+        return "\n".join([
+            "Kasumi Next | Offline kernel label check", line("Result", result["status"]),
+            line("Kernel family", result["kernel_family"]), line("Device KMI", result["kernel_kmi"]),
+            line("Device generation", result["kernel_generation"]), "",
+            "Package check: not requested. Device load: unmeasured.",
+        ])
     lines = ["Kasumi Next | Offline package preflight", line("Result", result["status"])]
     if "package_sha256_check" in result:
         lines.append(line("ZIP SHA-256", result["package_sha256_check"]))
