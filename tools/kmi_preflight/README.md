@@ -115,3 +115,15 @@ python3 tools/kmi_preflight/kmi_preflight.py \
 
 Optional SHA-256 and vermagic results are included only when requested.
 Neither format implies that a device can load the module.
+
+## Keep the target lists in sync
+
+```sh
+python3 tools/kmi_preflight/matrix_consistency.py
+```
+
+This read-only check compares the static KMI build matrix, package preflight
+labels, and compatibility guide. Exit **1** flags drift and names which lists
+are missing targets; exit **2** flags an unreadable or malformed source.
+The existing offline preflight unit-test discovery includes the same check.
+It does not run a build or establish kernel compatibility.
