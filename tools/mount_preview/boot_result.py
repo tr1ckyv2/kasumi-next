@@ -3,11 +3,10 @@
 import argparse
 from hashlib import sha256
 import json
-from pathlib import Path
 import sys
 
 from preview import (
-    InvalidPlan, MAX_BYTES, MAX_OPERATIONS, MODULE_ID, read_targets,
+    InvalidPlan, MAX_BYTES, MAX_OPERATIONS, MODULE_ID, read_regular_input, read_targets,
     reject_constant, unique_object, validate_target,
 )
 
@@ -19,15 +18,9 @@ REASONS = {
 }
 
 
-def read_bounded(path):
-    with Path(path).open("rb") as stream:
-        raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise InvalidPlan("input exceeds 1 MiB")
-    return raw
-
-
 def report(plan, observations, boot_id):
+    if not isinstance(boot_id, str) or not MODULE_ID.fullmatch(boot_id):
+        raise InvalidPlan("invalid expected boot ID")
     targets = read_targets(plan)
     if len(observations) > MAX_BYTES:
         raise InvalidPlan("observations exceed 1 MiB")
@@ -77,9 +70,8 @@ def main():
     parser.add_argument("--boot-id", required=True, help="expected boot ID supplied by the caller")
     args = parser.parse_args()
     try:
-        if not MODULE_ID.fullmatch(args.boot_id):
-            raise InvalidPlan("invalid expected boot ID")
-        result = report(read_bounded(args.plan), read_bounded(args.observations), args.boot_id)
+        result = report(read_regular_input(args.plan, "plan"),
+                        read_regular_input(args.observations, "observations"), args.boot_id)
     except (OSError, InvalidPlan) as exc:
         print(f"Cannot compare mount results: {exc}", file=sys.stderr)
         return 2

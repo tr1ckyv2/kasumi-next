@@ -157,14 +157,14 @@ def find_regressions(baseline_targets, current):
     return regressions
 
 
-def read_baseline(path):
+def read_regular_input(path, label):
     # Do not wait on a pipe or read a device when a regular plan was expected.
     if not stat.S_ISREG(os.stat(path).st_mode):
-        raise InvalidPlan("expected a regular baseline plan file")
+        raise InvalidPlan(f"expected a regular {label} file")
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise InvalidPlan("expected a regular baseline plan file")
+            raise InvalidPlan(f"expected a regular {label} file")
         return stream.read(MAX_BYTES + 1)
 
 
@@ -180,7 +180,7 @@ def main():
         parser.error("--fail-on-regression requires --baseline")
     stage = "baseline" if args.baseline is not None else "current"
     try:
-        baseline_targets = read_targets(read_baseline(args.baseline)) if stage == "baseline" else None
+        baseline_targets = read_targets(read_regular_input(args.baseline, "baseline plan")) if stage == "baseline" else None
         stage = "current"
         report = analyze(sys.stdin.buffer.read(MAX_BYTES + 1))
         if baseline_targets is not None:

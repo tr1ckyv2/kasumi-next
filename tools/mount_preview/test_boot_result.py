@@ -1,5 +1,10 @@
 import hashlib
 import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from boot_result import report
@@ -48,6 +53,31 @@ class BootResultTest(unittest.TestCase):
         self.evidence["observations"][0]["reason"] = "timeout"
         with self.assertRaises(InvalidPlan):
             self.compare()
+
+    def test_cli_rejects_non_regular_inputs_without_waiting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = root / "plan.json"
+            plan.write_bytes(self.plan)
+            evidence = root / "observations.json"
+            evidence.write_text(json.dumps(self.evidence), encoding="utf-8")
+            pipe = root / "pipe"
+            os.mkfifo(pipe)
+            for paths in ((pipe, evidence), (plan, pipe), (plan, root)):
+                with self.subTest(paths=paths):
+                    run = subprocess.run(
+                        [sys.executable, str(Path(__file__).with_name("boot_result.py")),
+                         *map(str, paths), "--boot-id", "boot-a"],
+                        capture_output=True, text=True, timeout=3, check=False,
+                    )
+                    self.assertEqual(run.returncode, 2)
+                    self.assertEqual(run.stdout, "")
+                    self.assertIn("expected a regular", run.stderr)
+
+    def test_rejects_invalid_caller_boot_id(self):
+        self.evidence["boot_id"] = None
+        with self.assertRaises(InvalidPlan):
+            report(self.plan, json.dumps(self.evidence).encode(), None)
 
 
 if __name__ == "__main__":
