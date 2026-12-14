@@ -207,3 +207,30 @@ published catalog. Use `matrix_consistency.py --emit workflow` or
 `--emit guide` to produce checked snippets; run the unqualified command to
 audit that the two checked-in definitions match. It does not edit a workflow
 or trigger a build.
+
+### Local trust policies and external build records
+
+Signed verification reports the SHA-256 of the canonical DER Ed25519 public
+key as `signing_key_sha256`. To enforce key rotation, optionally provide a trust
+policy maintained **outside** the package, for example:
+
+```json
+{"schema":1,"keys":{"<64-lowercase-hex-key-id>":"active","<old-key-id>":"retired"}}
+```
+
+Use `verify ... --public-key maintainer.pem --signature release.sig
+--trust-policy local-trust.json`. A mathematically valid signature with a
+retired or unknown key has separate trust status and does not pass the policy.
+Without a policy the explicit PEM remains the operator's trust decision.
+A PEM or trust policy supplied by the same untrusted ZIP is not independent.
+
+For a build record obtained separately, `create ... --build-record record.json`
+signable manifest schema 2 binds the hash of the exact record bytes. The record
+must be a JSON object with `schema: 1`, `kind: "kasumi-offline-build-record"`,
+`package_sha256`, `source_commit`, `kernel_revisions`, `toolchain_sha256`, and
+`inputs_sha256`. The package digest, source and kernel revisions must match the
+manifest; the other fields are lower-case SHA-256 digests of the recorded
+inputs. `verify ... --trusted-build-record record.json` checks this evidence
+separately from the ZIP and signature. Matching means the supplied bytes match
+the signed claim; this does not independently prove the build occurred with
+those inputs or produce a record in CI. Existing schema 1 manifests still work.
