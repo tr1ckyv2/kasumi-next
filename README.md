@@ -19,6 +19,73 @@ Userspace and kernel must both use API 19. Older and newer protocols are unsuppo
 - Path view: VFS lookup/vnode based; there is no syscall-table dispatcher or `sys_enter` redirect engine
 - Control entry: root-only `reboot` GET_FD command, followed by fd-based ioctls
 
+## Changes from upstream Kasumi
+
+Kasumi Next starts from upstream Kasumi (`Rouyashiki/Kasumi`, commit `56d4c79`).
+The project keeps the original `KSM_*` identifiers and API 19 compatibility.
+This fork adds the following changes and extras:
+
+### Hiding and evasion subsystems
+
+- **Process camouflage** (`KSM_FEATURE_PROCESS_CAMO`, bit 17): masks the `comm`
+  of selected processes as a kernel worker name. It calls the `get_task_comm`
+  path through the `__get_task_comm` kretprobe and filters `/proc/<pid>/comm`.
+  IOCTLs: `KSM_IOC_SET_CAMO_RULE` (38), `KSM_IOC_DEL_CAMO_RULE` (39).
+- **statx override** (`KSM_FEATURE_STATX_OVERRIDE`, bit 22): clears
+  `STATX_ATTR_MOUNT_ROOT` and `STATX_ATTR_MOUNT_POINT` for managed paths through
+  a `statx` kretprobe. IOCTL: `KSM_IOC_SET_STATX_POLICY` (61).
+- **Property, uname and cmdline control** (`KSM_FEATURE_PROPERTY_SPOOF`,
+  `KSM_FEATURE_UNAME_SPOOF`, `KSM_FEATURE_CMDLINE_SPOOF`, bits 18-20): rules for
+  Android properties and overrides for `uname` fields and `/proc/cmdline`.
+  IOCTLs: `KSM_IOC_SET_PROPERTY_RULE` (57), `KSM_IOC_DEL_PROPERTY_RULE` (58),
+  `KSM_IOC_SET_UNAME` (55), `KSM_IOC_SET_CMDLINE` (56).
+- **d_path cleanup** (`KSM_FEATURE_DPATH_CLEAN`, bit 23): rewrites managed paths
+  for `/proc/<pid>/maps`, `/proc/<pid>/fd` symlinks and `map_files`.
+- **Whiteout** (`KSM_FEATURE_WHITEOUT`, bit 21): rules that hide module files
+  under selected paths. IOCTLs: `KSM_IOC_ADD_WHITEOUT` (59),
+  `KSM_IOC_DEL_WHITEOUT` (60).
+- **Rule conflict resolver**: tracks hide, redirect, merge and whiteout rules.
+  When rules overlap, it keeps the previous winner in a shadow slot and restores
+  it when the new rule is removed. `KSM_IOC_GET_CONFLICTS` (46) and
+  `KSM_IOC_ACK_CONFLICTS` (47) report and acknowledge conflicts.
+
+These modules are controlled through the new IOCTLs and feature bits. The
+kernel hooks wired in this fork are the process comm filter, the statx
+kretprobe, the conflict resolver and the feature gates. The property/uname/
+cmdline, d_path and whiteout modules provide the control rules and policy for
+controllers to use.
+
+### Feature gating and fixes
+
+- A shared `kasumi_feature_active()` check gates hiding and evasion paths by the
+  enabled feature mask. The batch configuration allowlist accepts every
+  defined feature bit, and `GET_FEATURES` reports installed subsystems after
+  state resets. `CLEAR_ALL` clears conflict shadows.
+- Fixes include a C90 declaration in the whiteout module, local kretprobe
+  register macros for arm64, partial proc map support reported as unsupported
+  instead of a failure, and visible path lookup through the policy API.
+
+### Offline tools and CI
+
+- `tools/kmi_preflight/`: read-only ZIP preflight for the eight KMI targets.
+  It checks ELF headers, member CRC, SHA-256, `.modinfo`, `vermagic`, release
+  manifests and matrix consistency.
+- `tools/mount_preview/`: offline file-target conflict preview, baseline
+  comparison and regression mode for declared mount plans.
+- `tools/qemu_smoke/`: stock ARM64 guest smoke runner with a versioned JSON
+  report, timing summary and optional text changelog.
+- `tools/support_report/`: bounded, copyable support summary from package and
+  QEMU reports.
+- `tools/offline_checks.py`: runs all offline tool test suites.
+- `.github/workflows/arm64-guest-smoke.yml`: manual ARM64 guest smoke workflow.
+- API 19 result layout compile check and tests for every new tool.
+- Branding: the project name is Kasumi Next, kernel logs use the
+  `Kasumi Next:` prefix, and protocol headers keep the original `Kasumi` text.
+
+See [docs/new-subsystems.md](./docs/new-subsystems.md) for the detailed module
+notes and [docs/compatibility-evidence.md](./docs/compatibility-evidence.md)
+for what each package and QEMU check proves.
+
 ## API 19 transactions
 
 API 19 publishes path rules, settings, standalone policy, maps rules and kstat rules under one generation. A fresh control file owns each transaction. Keep that file open through staging, commit and recovery.

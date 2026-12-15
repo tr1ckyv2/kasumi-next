@@ -6,6 +6,8 @@ Kasumi Next 是一个面向 Android GKI/Linux 的外置内核模块（LKM，产�
 
 English version: [README.md](./README.md)
 
+[兼容性与包校验](./docs/compatibility-evidence.md)
+
 ## 当前状态
 
 - 仓库形态：LKM，不是 in-tree 内核补丁
@@ -16,6 +18,68 @@ English version: [README.md](./README.md)
 用户态与内核必须严格匹配 API 19；不支持 API 18 或未来版本，也不提供降级路径。所有 ioctl 均沿用固定的 `'S'` magic；客户端通过 `KSM_IOC_GET_VERSION` 检查版本，不匹配时停止操作。
 - 路径视图：由 VFS lookup/vnode 提供，不再包含 syscall table dispatcher 或 `sys_enter` redirect 引擎
 - 控制入口：root-only `reboot` GET_FD 命令，后续操作全部通过 fd ioctl 完成
+
+## 与上游 Kasumi 的差异
+
+Kasumi Next 基于上游 Kasumi（`Rouyashiki/Kasumi`，commit `56d4c79`）。
+本项目保留原有 `KSM_*` 标识符和 API 19 兼容性。
+本 fork 增加以下变更和扩展：
+
+### 隐藏与规避子系统
+
+- **进程伪装**（`KSM_FEATURE_PROCESS_CAMO`，bit 17）：将选定进程的 `comm`
+  伪装为内核 worker 名称。通过 `__get_task_comm` kretprobe 接入
+  `get_task_comm` 路径，并过滤 `/proc/<pid>/comm`。
+  IOCTL：`KSM_IOC_SET_CAMO_RULE`（38）、`KSM_IOC_DEL_CAMO_RULE`（39）。
+- **statx 覆盖**（`KSM_FEATURE_STATX_OVERRIDE`，bit 22）：通过 `statx`
+  kretprobe 清除受管路径的 `STATX_ATTR_MOUNT_ROOT` 和
+  `STATX_ATTR_MOUNT_POINT`。IOCTL：`KSM_IOC_SET_STATX_POLICY`（61）。
+- **属性、uname 与 cmdline 控制**（`KSM_FEATURE_PROPERTY_SPOOF`、
+  `KSM_FEATURE_UNAME_SPOOF`、`KSM_FEATURE_CMDLINE_SPOOF`，bit 18-20）：
+  Android 属性规则，以及 `uname` 字段和 `/proc/cmdline` 覆盖。
+  IOCTL：`KSM_IOC_SET_PROPERTY_RULE`（57）、
+  `KSM_IOC_DEL_PROPERTY_RULE`（58）、`KSM_IOC_SET_UNAME`（55）、
+  `KSM_IOC_SET_CMDLINE`（56）。
+- **d_path 清理**（`KSM_FEATURE_DPATH_CLEAN`，bit 23）：为
+  `/proc/<pid>/maps`、`/proc/<pid>/fd` 符号链接和 `map_files` 重写受管路径。
+- **Whiteout（白障）**（`KSM_FEATURE_WHITEOUT`，bit 21）：在选定路径下隐藏
+  模块文件的规则。IOCTL：`KSM_IOC_ADD_WHITEOUT`（59）、
+  `KSM_IOC_DEL_WHITEOUT`（60）。
+- **规则冲突解决器**：跟踪 hide、redirect、merge 和 whiteout 规则。
+  规则重叠时，将原胜出规则保存在 shadow 槽位，并在新规则移除后恢复。
+  `KSM_IOC_GET_CONFLICTS`（46）和 `KSM_IOC_ACK_CONFLICTS`（47）
+  用于报告和确认冲突。
+
+这些模块通过新增 IOCTL 和 feature bit 控制。本 fork 已接入的内核钩子包括
+进程 comm 过滤器、statx kretprobe、冲突解决器和 feature 门控。
+property/uname/cmdline、d_path 和 whiteout 模块提供控制规则和策略，
+供控制器使用。
+
+### Feature 门控与修复
+
+- 共享的 `kasumi_feature_active()` 检查按已启用 feature mask 门控隐藏和规避
+  路径。批量配置白名单接受所有已定义 feature bit，`GET_FEATURES` 在状态重置后
+  仍报告已安装子系统。`CLEAR_ALL` 清除冲突 shadow。
+- 修复包括 whiteout 模块中的 C90 声明、arm64 本地 kretprobe 寄存器宏、
+  部分 proc map 支持报告为不支持而非失败，以及通过 policy API 解析可见路径。
+
+### 离线工具与 CI
+
+- `tools/kmi_preflight/`：针对八个 KMI 目标的只读 ZIP 预检。
+  检查 ELF 头、成员 CRC、SHA-256、`.modinfo`、`vermagic`、发布清单和矩阵一致性。
+- `tools/mount_preview/`：离线文件目标冲突预览、基线比较和已声明挂载计划的回归模式。
+- `tools/qemu_smoke/`：原生 ARM64 客户机冒烟运行器，生成带版本的 JSON 报告、
+  耗时汇总和可选文本变更日志。
+- `tools/support_report/`：根据包和 QEMU 报告生成有界、可复制的支持摘要。
+- `tools/offline_checks.py`：运行所有离线工具测试套件。
+- `.github/workflows/arm64-guest-smoke.yml`：手动 ARM64 客户机冒烟工作流。
+- API 19 结果布局编译检查，以及每个新工具的测试。
+- 品牌：项目名为 Kasumi Next，内核日志使用 `Kasumi Next:` 前缀，
+  协议头保留原始 `Kasumi` 文本。
+
+详细模块说明见 [docs/new-subsystems.md](./docs/new-subsystems.md)，
+每个包和 QEMU 检查能证明什么见
+[docs/compatibility-evidence.md](./docs/compatibility-evidence.md)。
 
 ## API 19 事务
 
