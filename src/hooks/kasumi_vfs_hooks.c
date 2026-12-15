@@ -954,19 +954,19 @@ int kasumi_vfs_hooks_init(bool skip_vfs)
 {
 #if KASUMI_VFS_KPROBES
 	if (!skip_vfs) {
-		pr_alert("Kasumi: STAGE 7: hot VFS kprobes disabled\n");
+		pr_alert("Kasumi Next: STAGE 7: hot VFS kprobes disabled\n");
 		kasumi_vfs_use_ftrace = false;
 		kasumi_getxattr_kprobe_registered = 0;
 
-		pr_info("Kasumi: initialized (getattr=iop, readdir=fop, d_path=disabled, getxattr kprobe=disabled, GET_FD via %s)\n",
+		pr_info("Kasumi Next: initialized (getattr=iop, readdir=fop, d_path=disabled, getxattr kprobe=disabled, GET_FD via %s)\n",
 			kasumi_reboot_kprobe_registered ? "reboot kprobe" : "none");
 	} else {
-		pr_alert("Kasumi: skipping VFS hooks (kasumi_skip_vfs=1)\n");
-		pr_info("Kasumi: initialized (VFS hooks skipped, GET_FD via %s)\n",
+		pr_alert("Kasumi Next: skipping VFS hooks (kasumi_skip_vfs=1)\n");
+		pr_info("Kasumi Next: initialized (VFS hooks skipped, GET_FD via %s)\n",
 			kasumi_reboot_kprobe_registered ? "reboot kprobe" : "none");
 	}
 #else
-	pr_info("Kasumi: initialized (GET_FD only, VFS kprobes disabled)\n");
+	pr_info("Kasumi Next: initialized (GET_FD only, VFS kprobes disabled)\n");
 #endif
 	return 0;
 }

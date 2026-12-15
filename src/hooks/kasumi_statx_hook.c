@@ -208,7 +208,7 @@ int kasumi_statx_set_policy(u32 clear_mask)
 	clear_mask &= (STATX_ATTR_MOUNT_ROOT | STATX_ATTR_MOUNT_POINT);
 	WRITE_ONCE(kasumi_statx_clear_mask, clear_mask);
 
-	pr_info("Kasumi: statx override policy set: clear_mask=0x%08x\n",
+	pr_info("Kasumi Next: statx override policy set: clear_mask=0x%08x\n",
 		clear_mask);
 	return 0;
 }
@@ -241,14 +241,14 @@ int kasumi_statx_hook_init(void)
 		ret = register_kretprobe(&kasumi_statx_sys_krp);
 		if (!ret) {
 			kasumi_statx_sys_registered = true;
-			pr_info("Kasumi: statx hook installed (kretprobe)\n");
+			pr_info("Kasumi Next: statx hook installed (kretprobe)\n");
 			return 0;
 		}
-		pr_warn("Kasumi: statx kretprobe registration failed: %d\n",
+		pr_warn("Kasumi Next: statx kretprobe registration failed: %d\n",
 			ret);
 	}
 
-	pr_warn("Kasumi: statx hook not installed (no target symbol found)\n");
+	pr_warn("Kasumi Next: statx hook not installed (no target symbol found)\n");
 	return -ENOENT;
 }
 
@@ -260,5 +260,5 @@ void kasumi_statx_hook_exit(void)
 	}
 
 	WRITE_ONCE(kasumi_statx_clear_mask, 0);
-	pr_info("Kasumi: statx hook exited\n");
+	pr_info("Kasumi Next: statx hook exited\n");
 }

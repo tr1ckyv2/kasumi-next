@@ -136,7 +136,7 @@ int kasumi_fop_bridge_init(void)
 	}
 
 	kasumi_fop_bridge_available = true;
-	pr_info("Kasumi: old-KMI fops bridge initialized\n");
+	pr_info("Kasumi Next: old-KMI fops bridge initialized\n");
 	return 0;
 #endif
 }
@@ -201,5 +201,5 @@ void kasumi_fop_bridge_exit(void)
 	kasumi_fop_bridge_stop_new();
 	synchronize_rcu();
 	WARN_ON_ONCE(!hash_empty(kasumi_fop_bridge_table));
-	pr_info("Kasumi: fops bridge exited\n");
+	pr_info("Kasumi Next: fops bridge exited\n");
 }

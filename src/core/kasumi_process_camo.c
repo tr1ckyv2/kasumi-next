@@ -444,16 +444,16 @@ int kasumi_process_camo_init(void)
 		ret = register_kretprobe(&kasumi_camo_krp_gtc);
 		if (!ret) {
 			kasumi_camo_gtc_registered = true;
-			pr_info("Kasumi: camo %s hook installed\n",
+			pr_info("Kasumi Next: camo %s hook installed\n",
 				kasumi_camo_gtc_legacy ? "get_task_comm" : "__get_task_comm");
 		} else {
-			pr_warn("Kasumi: camo get_task_comm hook failed: %d\n", ret);
+			pr_warn("Kasumi Next: camo get_task_comm hook failed: %d\n", ret);
 		}
 	} else {
-		pr_info("Kasumi: __get_task_comm not resolvable, camo probe skipped\n");
+		pr_info("Kasumi Next: __get_task_comm not resolvable, camo probe skipped\n");
 	}
 
-	pr_info("Kasumi: process camouflage initialized (self-hide=on)\n");
+	pr_info("Kasumi Next: process camouflage initialized (self-hide=on)\n");
 	return 0;
 }
 
@@ -479,5 +479,5 @@ void kasumi_process_camo_exit(void)
 	spin_unlock(&kasumi_camo_lock);
 
 	synchronize_rcu();
-	pr_info("Kasumi: process camouflage exited\n");
+	pr_info("Kasumi Next: process camouflage exited\n");
 }

@@ -223,7 +223,7 @@ static KASUMI_NOCFI int kasumi_fake_selinuxfs_proc_attr_init(void)
 		goto out;
 	}
 	WRITE_ONCE(kasumi_proc_attr_write_registered, true);
-	pr_info("Kasumi: SELinux Guard attr/current write proxy registered\n");
+	pr_info("Kasumi Next: SELinux Guard attr/current write proxy registered\n");
 out:
 	kasumi_path_put(&path);
 	return ret;
@@ -393,7 +393,7 @@ kasumi_fake_selinuxfs_install_path(const char *path,
 	WRITE_ONCE(kasumi_selinuxfs_ready, true);
 	spin_unlock(&kasumi_selinuxfs_lock);
 
-	pr_info("Kasumi: SELinux Guard passthrough installed on %s\n", path);
+	pr_info("Kasumi Next: SELinux Guard passthrough installed on %s\n", path);
 	ret = 0;
 
 out_path:
@@ -420,7 +420,7 @@ int kasumi_fake_selinuxfs_access_init(void)
 	WRITE_ONCE(kasumi_selinuxfs_install_gate, true);
 	attr_ret = kasumi_fake_selinuxfs_proc_attr_init();
 	if (attr_ret)
-		pr_warn("Kasumi: proc attr/current hook unavailable: %d\n",
+		pr_warn("Kasumi Next: proc attr/current hook unavailable: %d\n",
 			attr_ret);
 
 	access_ret = kasumi_fake_selinuxfs_install_path(
@@ -437,7 +437,7 @@ int kasumi_fake_selinuxfs_access_init(void)
 		    KASUMI_SELINUXFS_CONTEXT);
 
 	if (access_ret || context_ret || attr_ret)
-		pr_warn("Kasumi: SELinux Guard partial install (access=%d "
+		pr_warn("Kasumi Next: SELinux Guard partial install (access=%d "
 			"context=%d attr=%d)\n",
 			access_ret, context_ret, attr_ret);
 	return (kasumi_fake_selinuxfs_access_active() ||
@@ -516,5 +516,5 @@ void kasumi_fake_selinuxfs_access_exit(void)
 	synchronize_rcu();
 	for (i = 0; i < ARRAY_SIZE(retired); i++)
 		kasumi_selinuxfs_meta_free(retired[i]);
-	pr_info("Kasumi: SELinux Guard exited\n");
+	pr_info("Kasumi Next: SELinux Guard exited\n");
 }

@@ -134,7 +134,7 @@ int kasumi_whiteout_add(const char *path, u32 flags)
 
 	spin_unlock(&kasumi_whiteout_lock);
 
-	pr_info("Kasumi: whiteout added: %s\n", path);
+	pr_info("Kasumi Next: whiteout added: %s\n", path);
 	return 0;
 }
 
@@ -169,7 +169,7 @@ int kasumi_whiteout_del(const char *path)
 	synchronize_rcu();
 	kfree(entry);
 
-	pr_info("Kasumi: whiteout removed: %s\n", path);
+	pr_info("Kasumi Next: whiteout removed: %s\n", path);
 	return 0;
 }
 
@@ -208,7 +208,7 @@ int kasumi_whiteout_init(void)
 {
 	hash_init(kasumi_whiteout_table);
 	kasumi_whiteout_count = 0;
-	pr_info("Kasumi: whiteout system initialized\n");
+	pr_info("Kasumi Next: whiteout system initialized\n");
 	return 0;
 }
 
@@ -227,5 +227,5 @@ void kasumi_whiteout_exit(void)
 	spin_unlock(&kasumi_whiteout_lock);
 
 	synchronize_rcu();
-	pr_info("Kasumi: whiteout system exited\n");
+	pr_info("Kasumi Next: whiteout system exited\n");
 }

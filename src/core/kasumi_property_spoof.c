@@ -429,13 +429,13 @@ int kasumi_property_spoof_init(void)
 		ret = register_kretprobe(&kasumi_uname_krp);
 		if (!ret) {
 			kasumi_uname_krp_registered = true;
-			pr_info("Kasumi: uname hook installed\n");
+			pr_info("Kasumi Next: uname hook installed\n");
 		} else {
-			pr_warn("Kasumi: uname hook failed: %d\n", ret);
+			pr_warn("Kasumi Next: uname hook failed: %d\n", ret);
 		}
 	}
 
-	pr_info("Kasumi: property spoof initialized\n");
+	pr_info("Kasumi Next: property spoof initialized\n");
 	return 0;
 }
 
@@ -470,5 +470,5 @@ void kasumi_property_spoof_exit(void)
 	WRITE_ONCE(kasumi_cmdline_enabled, false);
 	spin_unlock(&kasumi_cmdline_lock);
 
-	pr_info("Kasumi: property spoof exited\n");
+	pr_info("Kasumi Next: property spoof exited\n");
 }

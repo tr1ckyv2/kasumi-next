@@ -308,7 +308,7 @@ static int kasumi_shadow_record(const char *visible_path,
 			refs = existing->refcount;
 			spin_unlock(&kasumi_shadow_lock);
 			kfree(shadow);
-			pr_info("Kasumi: shadow stacked for %s (was: %s, refs=%u)\n",
+			pr_info("Kasumi Next: shadow stacked for %s (was: %s, refs=%u)\n",
 				visible_path, old_rule->source_path, refs);
 			return 0;
 		}
@@ -324,7 +324,7 @@ static int kasumi_shadow_record(const char *visible_path,
 	kasumi_shadow_count++;
 	spin_unlock(&kasumi_shadow_lock);
 
-	pr_info("Kasumi: shadow saved for %s (was: %s)\n",
+	pr_info("Kasumi Next: shadow saved for %s (was: %s)\n",
 		visible_path, old_rule->source_path);
 	return 0;
 }
@@ -424,7 +424,7 @@ int kasumi_conflict_shadow_restore(const char *visible_path)
 	}
 
 	if (restored > 0)
-		pr_info("Kasumi: restored %d shadow rule(s) for %s\n",
+		pr_info("Kasumi Next: restored %d shadow rule(s) for %s\n",
 			restored, visible_path);
 
 	return restored;
@@ -479,10 +479,10 @@ void kasumi_conflict_commit_add(struct kasumi_conflict_pending *pending)
 	}
 	if (kasumi_shadow_record(pending->visible_path, &pending->old_rule,
 				 &pending->new_rule))
-		pr_warn("Kasumi: failed to save shadow for %s\n",
+		pr_warn("Kasumi Next: failed to save shadow for %s\n",
 			pending->visible_path);
 	else
-		pr_info("Kasumi: overlapping rule for %s: %s replaced by %s\n",
+		pr_info("Kasumi Next: overlapping rule for %s: %s replaced by %s\n",
 			pending->visible_path,
 			pending->old_rule.source_path,
 			pending->new_rule.source_path);
@@ -573,7 +573,7 @@ void kasumi_conflict_on_rule_removed_meta(const char *visible_path,
 					       copy->flags) == 0) {
 			kfree_rcu(shadow, rcu);
 			kfree(copy);
-			pr_info("Kasumi: restored shadow rule for %s\n",
+			pr_info("Kasumi Next: restored shadow rule for %s\n",
 				visible_path);
 			return;
 		}
@@ -610,7 +610,7 @@ int kasumi_conflict_resolver_init(void)
 {
 	hash_init(kasumi_shadow_table);
 	kasumi_shadow_count = 0;
-	pr_info("Kasumi: conflict resolver initialized\n");
+	pr_info("Kasumi Next: conflict resolver initialized\n");
 	return 0;
 }
 
@@ -639,5 +639,5 @@ void kasumi_conflict_resolver_reset(void)
 void kasumi_conflict_resolver_exit(void)
 {
 	kasumi_conflict_clear_shadows();
-	pr_info("Kasumi: conflict resolver exited\n");
+	pr_info("Kasumi Next: conflict resolver exited\n");
 }

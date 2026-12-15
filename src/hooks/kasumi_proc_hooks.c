@@ -192,20 +192,20 @@ int kasumi_proc_hooks_init(bool skip_getfd, bool no_tracepoint)
 				break;
 		}
 		if (!reboot_addr) {
-			pr_err("Kasumi: reboot syscall symbol not found\n");
+			pr_err("Kasumi Next: reboot syscall symbol not found\n");
 			return -ENOENT;
 		}
 
 		kasumi_kp_reboot.addr = (kprobe_opcode_t *)reboot_addr;
 		ret = register_kprobe(&kasumi_kp_reboot);
 		if (ret) {
-			pr_err("Kasumi: register_kprobe(reboot) failed: %d\n", ret);
+			pr_err("Kasumi Next: register_kprobe(reboot) failed: %d\n", ret);
 			return ret;
 		}
 		kasumi_reboot_kprobe_registered = 1;
-		pr_info("Kasumi: GET_FD via reboot kprobe\n");
+		pr_info("Kasumi Next: GET_FD via reboot kprobe\n");
 	} else {
-		pr_alert("Kasumi: skipping GET_FD reboot kprobe\n");
+		pr_alert("Kasumi Next: skipping GET_FD reboot kprobe\n");
 	}
 
 	kasumi_proc_read_hooks_init();

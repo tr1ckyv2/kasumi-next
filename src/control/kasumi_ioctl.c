@@ -867,7 +867,7 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 			kasumi_policy_disable_provider_locked();
 			mutex_unlock(&kasumi_config_mutex);
 		}
-		kasumi_log("Kasumi %s\n", READ_ONCE(kasumi_enabled) ?
+		kasumi_log("Kasumi Next %s\n", READ_ONCE(kasumi_enabled) ?
 			   "enabled" : "disabled");
 		kasumi_hide_rules_changed();
 		return 0;

@@ -177,7 +177,7 @@ int kasumi_dop_override_init(void)
 {
 	hash_init(kasumi_dop_table);
 	WRITE_ONCE(kasumi_dop_ready, true);
-	pr_info("Kasumi: dop_override initialized\n");
+	pr_info("Kasumi Next: dop_override initialized\n");
 	return 0;
 }
 
@@ -206,5 +206,5 @@ void kasumi_dop_override_exit(void)
 	}
 
 	rcu_barrier();
-	pr_info("Kasumi: dop_override exited\n");
+	pr_info("Kasumi Next: dop_override exited\n");
 }

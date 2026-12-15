@@ -1140,7 +1140,7 @@ int kasumi_sop_shadow_init(void)
 		return ret;
 	WRITE_ONCE(kasumi_sop_reap_work_enabled, true);
 	WRITE_ONCE(kasumi_sop_ready, true);
-	pr_info("Kasumi: sop_shadow initialized\n");
+	pr_info("Kasumi Next: sop_shadow initialized\n");
 	return 0;
 }
 
@@ -1210,5 +1210,5 @@ void kasumi_sop_shadow_exit(void)
 	WARN_ON_ONCE(atomic_read(&kasumi_sop_vnodes));
 	kasumi_sop_readers_stop();
 	synchronize_rcu();
-	pr_info("Kasumi: sop_shadow exited\n");
+	pr_info("Kasumi Next: sop_shadow exited\n");
 }

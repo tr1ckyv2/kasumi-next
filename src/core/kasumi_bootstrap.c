@@ -114,7 +114,7 @@ static noinline KASUMI_NOCFI void kasumi_resolve_system_dev(void)
 
 	ret = kasumi_kern_path("/system", LOOKUP_FOLLOW, &sys_path);
 	if (ret) {
-		pr_warn("Kasumi: could not resolve /system for stat spoofing: %d\n", ret);
+		pr_warn("Kasumi Next: could not resolve /system for stat spoofing: %d\n", ret);
 		return;
 	}
 
@@ -122,7 +122,7 @@ static noinline KASUMI_NOCFI void kasumi_resolve_system_dev(void)
 	mnt = READ_ONCE(sys_path.mnt);
 	sb = dentry ? READ_ONCE(dentry->d_sb) : NULL;
 	if (!dentry || !mnt || !sb) {
-		pr_warn("Kasumi: /system resolved to incomplete path (mnt=%p dentry=%p sb=%p), stat spoofing dev disabled\n",
+		pr_warn("Kasumi Next: /system resolved to incomplete path (mnt=%p dentry=%p sb=%p), stat spoofing dev disabled\n",
 			mnt, dentry, sb);
 		if (dentry && mnt)
 			kasumi_path_put(&sys_path);
@@ -130,7 +130,7 @@ static noinline KASUMI_NOCFI void kasumi_resolve_system_dev(void)
 	}
 
 	kasumi_system_dev = sb->s_dev;
-	pr_info("Kasumi: /system dev=%u:%u\n",
+	pr_info("Kasumi Next: /system dev=%u:%u\n",
 		MAJOR(kasumi_system_dev), MINOR(kasumi_system_dev));
 	kasumi_path_put(&sys_path);
 }
@@ -140,19 +140,19 @@ static int kasumi_resolve_runtime_symbols(void)
 	kasumi_rwsem_compat_init();
 	kasumi_kern_path = (void *)kasumi_lookup_callable("kern_path");
 	if (!kasumi_kern_path) {
-		pr_err("Kasumi: FATAL - kern_path not found\n");
+		pr_err("Kasumi Next: FATAL - kern_path not found\n");
 		return -ENOENT;
 	}
 
 	kasumi_strndup_user = (void *)kasumi_lookup_callable("strndup_user");
 	if (!kasumi_strndup_user) {
-		pr_err("Kasumi: FATAL - strndup_user not found\n");
+		pr_err("Kasumi Next: FATAL - strndup_user not found\n");
 		return -ENOENT;
 	}
 
 	kasumi_ihold = (void *)kasumi_lookup_callable("ihold");
 	if (!kasumi_ihold) {
-		pr_err("Kasumi: FATAL - ihold not found\n");
+		pr_err("Kasumi Next: FATAL - ihold not found\n");
 		return -ENOENT;
 	}
 
@@ -208,7 +208,7 @@ static int kasumi_resolve_runtime_symbols(void)
 	kasumi_get_vfs_caps_from_disk =
 		(void *)kasumi_lookup_callable_quiet("get_vfs_caps_from_disk");
 	if (!kasumi_get_vfs_caps_from_disk)
-		pr_info("Kasumi: get_vfs_caps_from_disk unavailable, redirected file capabilities not carried across exec\n");
+		pr_info("Kasumi Next: get_vfs_caps_from_disk unavailable, redirected file capabilities not carried across exec\n");
 	/* Public LSM secctx round-trip for cloning a source's SELinux context onto
 	 * a vnode.  Optional: absence only means vnodes fall back to the default
 	 * label (no crash), so resolve quietly and let callers null-check. */
@@ -226,47 +226,47 @@ static int kasumi_resolve_runtime_symbols(void)
 	kasumi_security_release_secctx =
 		(void *)kasumi_lookup_callable_quiet("security_release_secctx");
 	if (!kasumi_security_inode_getsecctx || !kasumi_security_inode_notifysecctx)
-		pr_info("Kasumi: secctx clone unavailable, vnode SELinux label falls back to default\n");
+		pr_info("Kasumi Next: secctx clone unavailable, vnode SELinux label falls back to default\n");
 	kasumi_d_absolute_path = (void *)kasumi_lookup_callable("d_absolute_path");
 	kasumi_dentry_path_raw = (void *)kasumi_lookup_callable("dentry_path_raw");
 	kasumi_strncpy_from_user_nofault = (void *)kasumi_lookup_callable("strncpy_from_user_nofault");
 	if (!kasumi_strncpy_from_user_nofault)
-		pr_warn("Kasumi: strncpy_from_user_nofault not found, falling back to copy_from_user\n");
+		pr_warn("Kasumi Next: strncpy_from_user_nofault not found, falling back to copy_from_user\n");
 	kasumi_copy_from_user_nofault = (void *)kasumi_lookup_callable("copy_from_user_nofault");
 	kasumi_copy_to_user_nofault = (void *)kasumi_lookup_callable("copy_to_user_nofault");
 	if (!kasumi_copy_from_user_nofault || !kasumi_copy_to_user_nofault)
-		pr_warn("Kasumi: user nofault copy helpers not found, statx mount-id spoof disabled\n");
+		pr_warn("Kasumi Next: user nofault copy helpers not found, statx mount-id spoof disabled\n");
 	kasumi_task_work_add_ptr = (void *)kasumi_lookup_callable_quiet("task_work_add");
 	if (!kasumi_task_work_add_ptr) {
-		pr_err("Kasumi: FATAL - task_work_add not found\n");
+		pr_err("Kasumi Next: FATAL - task_work_add not found\n");
 		return -ENOENT;
 	}
 	kasumi_llist_del_first_ptr =
 		(void *)kasumi_lookup_callable("llist_del_first");
 	if (!kasumi_llist_del_first_ptr) {
-		pr_err("Kasumi: FATAL - llist_del_first not found\n");
+		pr_err("Kasumi Next: FATAL - llist_del_first not found\n");
 		return -ENOENT;
 	}
 	kasumi_seq_read_iter_ptr =
 		(void *)kasumi_lookup_callable_quiet("seq_read_iter");
 	if (!kasumi_seq_read_iter_ptr)
-		pr_warn("Kasumi: seq_read_iter not found, legacy proc stream fallback disabled\n");
+		pr_warn("Kasumi Next: seq_read_iter not found, legacy proc stream fallback disabled\n");
 	kasumi_call_srcu_ptr = (void *)kasumi_lookup_callable("call_srcu");
 	kasumi_srcu_barrier_ptr = (void *)kasumi_lookup_callable("srcu_barrier");
 	if (!kasumi_call_srcu_ptr || !kasumi_srcu_barrier_ptr) {
-		pr_err("Kasumi: FATAL - call_srcu/srcu_barrier not found\n");
+		pr_err("Kasumi Next: FATAL - call_srcu/srcu_barrier not found\n");
 		return -ENOENT;
 	}
 	kasumi_synchronize_rcu_tasks_ptr =
 		(void *)kasumi_lookup_callable("synchronize_rcu_tasks");
 	if (!kasumi_synchronize_rcu_tasks_ptr) {
-		pr_err("Kasumi: FATAL - synchronize_rcu_tasks not found\n");
+		pr_err("Kasumi Next: FATAL - synchronize_rcu_tasks not found\n");
 		return -ENOENT;
 	}
 	kasumi_module_refcount_ptr =
 		(void *)kasumi_lookup_callable_quiet("module_refcount");
 	if (!kasumi_module_refcount_ptr) {
-		pr_err("Kasumi: FATAL - module_refcount not found\n");
+		pr_err("Kasumi Next: FATAL - module_refcount not found\n");
 		return -ENOENT;
 	}
 	kasumi_d_path = (void *)kasumi_lookup_callable("d_path");
@@ -276,34 +276,34 @@ static int kasumi_resolve_runtime_symbols(void)
 	kasumi_path_put_ptr = (void *)kasumi_lookup_callable("path_put");
 	kasumi_free_inode_nonrcu_ptr = (void *)kasumi_lookup_callable("free_inode_nonrcu");
 	if (!kasumi_d_path)
-		pr_warn("Kasumi: d_path not found, path resolution in populate/merge/hide may fail\n");
+		pr_warn("Kasumi Next: d_path not found, path resolution in populate/merge/hide may fail\n");
 	if (!kasumi_d_lookup_ptr) {
-		pr_err("Kasumi: FATAL - d_lookup not found\n");
+		pr_err("Kasumi Next: FATAL - d_lookup not found\n");
 		return -ENOENT;
 	}
 	if (!kasumi_d_hash_and_lookup)
-		pr_warn("Kasumi: d_hash_and_lookup not found, merge dedup and hide filter disabled\n");
+		pr_warn("Kasumi Next: d_hash_and_lookup not found, merge dedup and hide filter disabled\n");
 	if (!kasumi_path_get_ptr)
-		pr_warn("Kasumi: path_get not found, AT_FDCWD relative redirect disabled\n");
+		pr_warn("Kasumi Next: path_get not found, AT_FDCWD relative redirect disabled\n");
 	if (!kasumi_path_put_ptr) {
-		pr_err("Kasumi: FATAL - path_put not found\n");
+		pr_err("Kasumi Next: FATAL - path_put not found\n");
 		return -ENOENT;
 	}
 	if (!kasumi_free_inode_nonrcu_ptr)
-		pr_warn("Kasumi: free_inode_nonrcu not found, sop fallback disabled\n");
+		pr_warn("Kasumi Next: free_inode_nonrcu not found, sop fallback disabled\n");
 	if (!kasumi_vfs_getattr || !kasumi_dentry_open)
-		pr_warn("Kasumi: vfs_getattr/dentry_open not found, merge whiteout/iterate disabled\n");
+		pr_warn("Kasumi Next: vfs_getattr/dentry_open not found, merge whiteout/iterate disabled\n");
 	if (!kasumi_vfs_path_lookup)
-		pr_warn("Kasumi: vfs_path_lookup not found, virtual directory descendants disabled\n");
+		pr_warn("Kasumi Next: vfs_path_lookup not found, virtual directory descendants disabled\n");
 	if (!kasumi_lookup_one || !kasumi_vfs_mkdir || !kasumi_vfs_unlink ||
 	    !kasumi_vfs_create)
-		pr_warn("Kasumi: dir-mutation delegates unavailable, create/remove inside a redirected directory disabled\n");
+		pr_warn("Kasumi Next: dir-mutation delegates unavailable, create/remove inside a redirected directory disabled\n");
 	if (!kasumi_vfs_getxattr_addr || !kasumi_vfs_listxattr_addr ||
 	    !kasumi_vfs_setxattr_addr || !kasumi_vfs_removexattr_addr ||
 	    !kasumi_mnt_want_write_addr || !kasumi_mnt_drop_write_addr)
-		pr_warn("Kasumi: captured xattr helpers unavailable\n");
+		pr_warn("Kasumi Next: captured xattr helpers unavailable\n");
 	if (!kasumi_d_absolute_path && !kasumi_dentry_path_raw)
-		pr_warn("Kasumi: neither d_absolute_path nor dentry_path_raw found, inject/merge listing disabled\n");
+		pr_warn("Kasumi Next: neither d_absolute_path nor dentry_path_raw found, inject/merge listing disabled\n");
 
 	return 0;
 }
@@ -312,9 +312,9 @@ int kasumi_bootstrap_init(void)
 {
 	int ret;
 
-	pr_alert("Kasumi: === INIT START v%s ===\n", KASUMI_VERSION);
+	pr_alert("Kasumi Next: === INIT START v%s ===\n", KASUMI_VERSION);
 	if (kasumi_dummy_mode_param) {
-		pr_alert("Kasumi: DUMMY MODE - exiting immediately\n");
+		pr_alert("Kasumi Next: DUMMY MODE - exiting immediately\n");
 		return 0;
 	}
 
@@ -322,18 +322,18 @@ int kasumi_bootstrap_init(void)
 		sizeof(struct kasumi_filldir_wrapper), 0,
 		SLAB_HWCACHE_ALIGN, NULL);
 	if (!kasumi_filldir_cache) {
-		pr_alert("Kasumi: failed to create filldir slab cache\n");
+		pr_alert("Kasumi Next: failed to create filldir slab cache\n");
 		return -ENOMEM;
 	}
 
 	if (!kasumi_skip_kallsyms_param)
 		kasumi_resolve_kallsyms_lookup();
 	else
-		pr_alert("Kasumi: skipping kallsyms (using per-symbol kprobe)\n");
+		pr_alert("Kasumi Next: skipping kallsyms (using per-symbol kprobe)\n");
 
 	ret = kasumi_module_guard_init();
 	if (ret) {
-		pr_err("Kasumi: module conflict guard unavailable: %d\n", ret);
+		pr_err("Kasumi Next: module conflict guard unavailable: %d\n", ret);
 		goto err_cache;
 	}
 	ret = kasumi_module_guard_acquire();
@@ -361,7 +361,7 @@ int kasumi_bootstrap_init(void)
 
 	ret = kasumi_fake_mi_init();
 	if (ret)
-		pr_warn("Kasumi: fake mountinfo unavailable: %d\n", ret);
+		pr_warn("Kasumi Next: fake mountinfo unavailable: %d\n", ret);
 
 	ret = kasumi_proc_hooks_init(0, kasumi_no_tracepoint_param);
 	if (ret)
@@ -374,7 +374,7 @@ int kasumi_bootstrap_init(void)
 	(void)kasumi_iop_override_init();
 	ret = kasumi_fop_bridge_init();
 	if (ret) {
-		pr_err("Kasumi: FATAL - old-KMI fops bridge unavailable: %d\n",
+		pr_err("Kasumi Next: FATAL - old-KMI fops bridge unavailable: %d\n",
 		       ret);
 		goto err_fop_bridge;
 	}
@@ -459,7 +459,7 @@ int kasumi_bootstrap_init(void)
 		WRITE_ONCE(kasumi_unload_pin_held, true);
 	}
 	kasumi_proc_hooks_start();
-	pr_alert("Kasumi: Chikyuu ga buttobu kurai tanoshinjaoo!!\n");
+	pr_alert("Kasumi Next: Chikyuu ga buttobu kurai tanoshinjaoo!!\n");
 	return 0;
 
 err_fop_bridge:
@@ -488,7 +488,7 @@ err_cache:
 
 void kasumi_bootstrap_exit(void)
 {
-	pr_info("Kasumi: shutting down\n");
+	pr_info("Kasumi Next: shutting down\n");
 	WARN_ON_ONCE(READ_ONCE(kasumi_unload_pin_held));
 	kasumi_live_rules_stop();
 	mutex_lock(&kasumi_mutation_mutex);
@@ -551,5 +551,5 @@ void kasumi_bootstrap_exit(void)
 		kmem_cache_destroy(kasumi_filldir_cache);
 	kasumi_module_guard_release();
 	kasumi_module_guard_exit();
-	pr_alert("Kasumi: Goseichou thank you!!!\n");
+	pr_alert("Kasumi Next: Goseichou thank you!!!\n");
 }

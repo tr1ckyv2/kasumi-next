@@ -53,7 +53,7 @@ static int kasumi_patch_resolve_symbols(void)
 			(void *)kasumi_lookup_name_quiet("__flush_icache_range");
 
 	if (!kasumi_init_mm || !kasumi_set_fixmap) {
-		pr_err("Kasumi: patch_memory missing init_mm=%px __set_fixmap=%px\n",
+		pr_err("Kasumi Next: patch_memory missing init_mm=%px __set_fixmap=%px\n",
 		       kasumi_init_mm, kasumi_set_fixmap);
 		return -ENOENT;
 	}
@@ -156,7 +156,7 @@ static KASUMI_NOCFI int kasumi_patch_text_nosync(void *dst, void *src,
 
 	phys = kasumi_phys_from_virt(p, &phys_err);
 	if (phys_err) {
-		pr_err("Kasumi: failed to resolve patch target phys addr 0x%lx\n", p);
+		pr_err("Kasumi Next: failed to resolve patch target phys addr 0x%lx\n", p);
 		return phys_err;
 	}
 

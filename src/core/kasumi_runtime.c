@@ -466,13 +466,13 @@ KASUMI_NOCFI unsigned long kasumi_lookup_name(const char *name)
 
 		ret = register_kprobe(&kp);
 		if (ret < 0) {
-			pr_alert("Kasumi: kprobe %s failed: %d\n", name, ret);
+			pr_alert("Kasumi Next: kprobe %s failed: %d\n", name, ret);
 			return 0;
 		}
 		addr = (unsigned long)kp.addr;
 		unregister_kprobe(&kp);
 		if (!addr || IS_ERR_VALUE(addr)) {
-			pr_alert("Kasumi: symbol %s returned invalid addr 0x%lx\n", name, addr);
+			pr_alert("Kasumi Next: symbol %s returned invalid addr 0x%lx\n", name, addr);
 			return 0;
 		}
 		return addr;
@@ -555,22 +555,22 @@ void kasumi_resolve_kallsyms_lookup(void)
 	struct kprobe kp = { .symbol_name = "kallsyms_lookup_name" };
 	int ret;
 
-	pr_alert("Kasumi: resolving kallsyms_lookup_name...\n");
+	pr_alert("Kasumi Next: resolving kallsyms_lookup_name...\n");
 	ret = register_kprobe(&kp);
 	if (ret < 0) {
-		pr_alert("Kasumi: kprobe kallsyms_lookup_name failed: %d, using per-symbol kprobe\n",
+		pr_alert("Kasumi Next: kprobe kallsyms_lookup_name failed: %d, using per-symbol kprobe\n",
 			 ret);
 		return;
 	}
 	if (!kasumi_valid_kernel_addr((unsigned long)kp.addr)) {
-		pr_alert("Kasumi: kallsyms_lookup_name returned invalid address: 0x%lx\n",
+		pr_alert("Kasumi Next: kallsyms_lookup_name returned invalid address: 0x%lx\n",
 			 (unsigned long)kp.addr);
 		unregister_kprobe(&kp);
 		return;
 	}
 	kasumi_kallsyms_lookup_name = (void *)kp.addr;
 	unregister_kprobe(&kp);
-	pr_alert("Kasumi: kallsyms_lookup_name resolved @ 0x%lx\n",
+	pr_alert("Kasumi Next: kallsyms_lookup_name resolved @ 0x%lx\n",
 		 (unsigned long)kasumi_kallsyms_lookup_name);
 }
 
@@ -616,7 +616,7 @@ int KASUMI_NOCFI kasumi_entry_capture_source(struct kasumi_entry *entry,
 		const char *kind = S_ISCHR(inode->i_mode) ? "character-device" :
 				   S_ISBLK(inode->i_mode) ? "block-device" :
 				   S_ISFIFO(inode->i_mode) ? "fifo" : "socket";
-		pr_warn("Kasumi: rejecting %s source '%s': %s\n", kind, source_path,
+		pr_warn("Kasumi Next: rejecting %s source '%s': %s\n", kind, source_path,
 			S_ISSOCK(inode->i_mode) ?
 				"a socket has no openable vnode form" :
 				"char/blk/fifo source support is disabled");

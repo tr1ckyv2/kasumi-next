@@ -374,18 +374,18 @@ int kasumi_xattr_sid_override_init(void)
 	hash_init(kasumi_xattr_sid_table);
 	selinux_blobs = (void *)kasumi_lookup_name("selinux_blob_sizes");
 	if (!kasumi_valid_kernel_addr((unsigned long)selinux_blobs)) {
-		pr_info("Kasumi: xattr_sid disabled (selinux_blob_sizes unavailable)\n");
+		pr_info("Kasumi Next: xattr_sid disabled (selinux_blob_sizes unavailable)\n");
 		return 0;
 	}
 	kasumi_selinux_inode_offset = READ_ONCE(selinux_blobs->lbs_inode);
 	if (kasumi_selinux_inode_offset < 0) {
-		pr_info("Kasumi: xattr_sid disabled (bad SELinux inode offset %d)\n",
+		pr_info("Kasumi Next: xattr_sid disabled (bad SELinux inode offset %d)\n",
 			kasumi_selinux_inode_offset);
 		kasumi_selinux_inode_offset = -1;
 		return 0;
 	}
 	WRITE_ONCE(kasumi_xattr_sid_ready, true);
-	pr_info("Kasumi: xattr_sid initialized (selinux inode offset=%d)\n",
+	pr_info("Kasumi Next: xattr_sid initialized (selinux inode offset=%d)\n",
 		kasumi_selinux_inode_offset);
 	return 0;
 }
@@ -414,5 +414,5 @@ void kasumi_xattr_sid_override_exit(void)
 	}
 
 	rcu_barrier();
-	pr_info("Kasumi: xattr_sid exited\n");
+	pr_info("Kasumi Next: xattr_sid exited\n");
 }

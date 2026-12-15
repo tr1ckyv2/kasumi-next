@@ -283,13 +283,13 @@ KASUMI_NOCFI int kasumi_ftrace_try_register(unsigned long addr[4])
 			kasumi_ftrace_unregister_fn = (ftrace_unregister_fn)a2;
 			kasumi_ftrace_filter_fn = (ftrace_filter_fn)a3;
 			kasumi_ftrace_used_symbol_get = false;
-			pr_info("Kasumi: ftrace resolved via kallsyms (not exported)\n");
+			pr_info("Kasumi Next: ftrace resolved via kallsyms (not exported)\n");
 		}
 	}
 
 	kasumi_ftrace_base = vmalloc(nr_cpu_ids * sizeof(struct kasumi_ftrace_percpu));
 	if (!kasumi_ftrace_base) {
-		pr_warn("Kasumi: ftrace vmalloc failed\n");
+		pr_warn("Kasumi Next: ftrace vmalloc failed\n");
 		ret = -ENOMEM;
 		goto err_put;
 	}
@@ -299,14 +299,14 @@ KASUMI_NOCFI int kasumi_ftrace_try_register(unsigned long addr[4])
 		addr[i] = kasumi_lookup_name(ft_syms[i]);
 		/* vfs_getxattr is optional */
 		if (!addr[i] && i < 3) {
-			pr_warn("Kasumi: ftrace symbol not found: %s\n", ft_syms[i]);
+			pr_warn("Kasumi Next: ftrace symbol not found: %s\n", ft_syms[i]);
 			vfree(kasumi_ftrace_base);
 			kasumi_ftrace_base = NULL;
 			ret = -ENOENT;
 			goto err_put;
 		}
 		if (addr[i] && IS_ERR_VALUE(addr[i])) {
-			pr_warn("Kasumi: ftrace lookup failed for %s: %ld\n", ft_syms[i], (long)addr[i]);
+			pr_warn("Kasumi Next: ftrace lookup failed for %s: %ld\n", ft_syms[i], (long)addr[i]);
 			vfree(kasumi_ftrace_base);
 			kasumi_ftrace_base = NULL;
 			ret = -EINVAL;
@@ -321,7 +321,7 @@ KASUMI_NOCFI int kasumi_ftrace_try_register(unsigned long addr[4])
 	kasumi_ftrace_ops.flags = FTRACE_OPS_FL_SAVE_REGS;
 	ret = kasumi_ftrace_register_fn(&kasumi_ftrace_ops);
 	if (ret != 0) {
-		pr_warn("Kasumi: register_ftrace_function failed: %d\n", ret);
+		pr_warn("Kasumi Next: register_ftrace_function failed: %d\n", ret);
 		vfree(kasumi_ftrace_base);
 		kasumi_ftrace_base = NULL;
 		goto err_put;
@@ -335,7 +335,7 @@ KASUMI_NOCFI int kasumi_ftrace_try_register(unsigned long addr[4])
 				filter_ips[filter_cnt++] = kasumi_ft_addr[i];
 		}
 		if (filter_cnt == 0) {
-			pr_warn("Kasumi: no valid ftrace symbol addresses\n");
+			pr_warn("Kasumi Next: no valid ftrace symbol addresses\n");
 			ret = -ENOENT;
 			kasumi_ftrace_unregister_fn(&kasumi_ftrace_ops);
 			vfree(kasumi_ftrace_base);
@@ -344,7 +344,7 @@ KASUMI_NOCFI int kasumi_ftrace_try_register(unsigned long addr[4])
 		}
 		ret = kasumi_ftrace_filter_fn(&kasumi_ftrace_ops, filter_ips, filter_cnt, 0, 0);
 		if (ret != 0) {
-			pr_warn("Kasumi: ftrace_set_filter_ips failed: %d\n", ret);
+			pr_warn("Kasumi Next: ftrace_set_filter_ips failed: %d\n", ret);
 			kasumi_ftrace_unregister_fn(&kasumi_ftrace_ops);
 			vfree(kasumi_ftrace_base);
 			kasumi_ftrace_base = NULL;

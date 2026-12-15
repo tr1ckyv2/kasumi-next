@@ -180,7 +180,7 @@ int kasumi_dpath_filter_map_files(struct vm_area_struct *vma,
 int kasumi_dpath_set_enabled(bool enabled)
 {
 	WRITE_ONCE(kasumi_dpath_clean_enabled, enabled);
-	pr_info("Kasumi: d_path cleanup %s\n",
+	pr_info("Kasumi Next: d_path cleanup %s\n",
 		enabled ? "enabled" : "disabled");
 	return 0;
 }
@@ -193,12 +193,12 @@ bool kasumi_dpath_is_enabled(void)
 int kasumi_dpath_clean_init(void)
 {
 	WRITE_ONCE(kasumi_dpath_clean_enabled, true);
-	pr_info("Kasumi: d_path cleanup initialized (enabled)\n");
+	pr_info("Kasumi Next: d_path cleanup initialized (enabled)\n");
 	return 0;
 }
 
 void kasumi_dpath_clean_exit(void)
 {
 	WRITE_ONCE(kasumi_dpath_clean_enabled, false);
-	pr_info("Kasumi: d_path cleanup exited\n");
+	pr_info("Kasumi Next: d_path cleanup exited\n");
 }

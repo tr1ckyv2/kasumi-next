@@ -1061,7 +1061,7 @@ int kasumi_fop_override_init(void)
 	hash_init(kasumi_fop_templates);
 	WRITE_ONCE(kasumi_fop_override_stopped, false);
 	WRITE_ONCE(kasumi_fop_override_ready, true);
-	pr_info("Kasumi: fop_override initialized\n");
+	pr_info("Kasumi Next: fop_override initialized\n");
 	return 0;
 }
 
@@ -1138,5 +1138,5 @@ void kasumi_fop_override_exit(void)
 		list_del_init(&template->retire_node);
 		kasumi_fop_template_free(template);
 	}
-	pr_info("Kasumi: fop_override exited\n");
+	pr_info("Kasumi Next: fop_override exited\n");
 }

@@ -3041,7 +3041,7 @@ int kasumi_dirhijack_init(void)
 		pr_warn("kasumi: FUSE hide cache guard unavailable: %d\n", ret);
 
 	WRITE_ONCE(kasumi_dh_ready, true);
-	pr_info("Kasumi: dirhijack initialized (param=%d FUSE cache guard=%d)\n",
+	pr_info("Kasumi Next: dirhijack initialized (param=%d FUSE cache guard=%d)\n",
 		READ_ONCE(kasumi_dirhijack_param), kasumi_dh_fuse_registered);
 	return 0;
 fail_add:

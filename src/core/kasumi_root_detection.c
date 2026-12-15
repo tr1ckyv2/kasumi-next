@@ -260,7 +260,7 @@ static bool kasumi_kp_parse_table(unsigned long su_name_addr)
 	kasumi_ap_list_kstorage_ids =
 		(void *)kasumi_kp_lookup_near(anchor, "list_kstorage_ids");
 
-	pr_info("Kasumi: APatch KP symbols detected: su_get_path=%px profile=%px exclude=%px\n",
+	pr_info("Kasumi Next: APatch KP symbols detected: su_get_path=%px profile=%px exclude=%px\n",
 		kasumi_ap_su_get_path, kasumi_ap_su_allow_uid_profile,
 		kasumi_ap_get_mod_exclude);
 	return true;
@@ -294,7 +294,7 @@ static bool kasumi_kp_scan_range(unsigned long start, unsigned long end,
 
 	if (!kasumi_valid_kernel_addr(start) || !kasumi_valid_kernel_addr(end) ||
 	    end <= start || end - start > KASUMI_KP_MAX_SCAN_RANGE) {
-		pr_warn("Kasumi: skip KP %s scan, bad range [%lx, %lx)\n",
+		pr_warn("Kasumi Next: skip KP %s scan, bad range [%lx, %lx)\n",
 			tag, start, end);
 		return false;
 	}
@@ -307,7 +307,7 @@ static bool kasumi_kp_scan_range(unsigned long start, unsigned long end,
 		if (!kasumi_kernel_read_nofault(buf, p, len))
 			continue;
 		if (kasumi_kp_scan_chunk(p, buf, len)) {
-			pr_info("Kasumi: APatch KP symbol table found in %s range [%lx, %lx)\n",
+			pr_info("Kasumi Next: APatch KP symbol table found in %s range [%lx, %lx)\n",
 				tag, start, end);
 			return true;
 		}
@@ -365,7 +365,7 @@ static bool kasumi_kp_scan_vmap_list(unsigned long head_addr, const char *tag,
 			    (unsigned long)vm.addr == va.va_start &&
 			    vm.size == size &&
 			    vm.flags == KASUMI_KP_VM_FLAGS) {
-				pr_info("Kasumi: scanning APatch-like vmap [%lx, %lx) caller=%px\n",
+				pr_info("Kasumi Next: scanning APatch-like vmap [%lx, %lx) caller=%px\n",
 					va.va_start, va.va_end, vm.caller);
 				if (kasumi_kp_scan_range(va.va_start, va.va_end, tag, buf))
 					return true;
@@ -428,7 +428,7 @@ static bool kasumi_kp_scan_symbols(void)
 		kasumi_kp_scan_legacy_vmap_list(buf);
 	kfree(buf);
 	if (!found)
-		pr_info("Kasumi: APatch KP symbol table not found in scanned memory\n");
+		pr_info("Kasumi Next: APatch KP symbol table not found in scanned memory\n");
 	return found;
 }
 
@@ -458,7 +458,7 @@ static bool kasumi_apatch_detect_locked(bool refresh)
 			kasumi_ap_get_mod_exclude =
 				(void *)kasumi_lookup_callable_quiet(
 					"kp_su_get_ap_mod_exclude");
-		pr_info("Kasumi: APatch sucompat detected via kallsyms\n");
+		pr_info("Kasumi Next: APatch sucompat detected via kallsyms\n");
 		goto found;
 	}
 
@@ -471,7 +471,7 @@ static bool kasumi_apatch_detect_locked(bool refresh)
 		kasumi_ap_retry_after = jiffies + kasumi_ap_retry_delay;
 		return false;
 	}
-	pr_info("Kasumi: APatch sucompat detected via KP symbol scan\n");
+	pr_info("Kasumi Next: APatch sucompat detected via KP symbol scan\n");
 found:
 	kasumi_ap_retry_delay = 0;
 	kasumi_ap_cache_stable_policy();
@@ -562,7 +562,7 @@ static bool kasumi_ksu_detect(void)
 	}
 
 	if (seen)
-		pr_info("Kasumi: KernelSU detected%s%s\n",
+		pr_info("Kasumi Next: KernelSU detected%s%s\n",
 			(kasumi_root_mask & KASUMI_ROOT_KSU_RDR) ?
 			" (redirect)" : "",
 			has_policy ? "" : " (no policy source)");
@@ -587,7 +587,7 @@ static bool kasumi_magisk_detect(void)
 			continue;
 		kasumi_close_file(f);
 		kasumi_root_mask |= KASUMI_ROOT_MAGISK;
-		pr_info("Kasumi: Magisk detected at %s\n", magisk_paths[i]);
+		pr_info("Kasumi Next: Magisk detected at %s\n", magisk_paths[i]);
 		return true;
 	}
 
@@ -610,7 +610,7 @@ void kasumi_root_detect(void)
 	ksu_active = kasumi_ksu_detect();
 	kasumi_ksu_policy_available = ksu_active;
 	if (!ksu_active && (kasumi_root_mask & KASUMI_ROOT_KSU))
-		pr_warn("Kasumi: KernelSU detected without allowlist policy source\n");
+		pr_warn("Kasumi Next: KernelSU detected without allowlist policy source\n");
 
 	mutex_lock(&kasumi_ap_detection_mutex);
 	apatch_active = kasumi_apatch_detect_locked(true);
@@ -619,7 +619,7 @@ void kasumi_root_detect(void)
 		kasumi_root_mask |= KASUMI_ROOT_APATCH;
 		apatch_active = kasumi_ap_get_mod_exclude != NULL;
 		if (!apatch_active)
-			pr_warn("Kasumi: APatch detected without module-exclude policy source\n");
+			pr_warn("Kasumi Next: APatch detected without module-exclude policy source\n");
 	} else {
 		apatch_active = false;
 	}
@@ -635,7 +635,7 @@ void kasumi_root_detect(void)
 
 	if (active_roots > 1) {
 		kasumi_root_mask |= KASUMI_ROOT_MULTI;
-		pr_warn("Kasumi: multi-root detected (mask=0x%x), spoofing disabled\n",
+		pr_warn("Kasumi Next: multi-root detected (mask=0x%x), spoofing disabled\n",
 			kasumi_root_mask);
 		return;
 	}
@@ -643,19 +643,19 @@ void kasumi_root_detect(void)
 	if (ksu_active) {
 		kasumi_root_policy_owner = KSM_POLICY_OWNER_KERNELSU;
 		kasumi_root_spoof_allowed = true;
-		pr_info("Kasumi: root policy owner: KernelSU\n");
+		pr_info("Kasumi Next: root policy owner: KernelSU\n");
 		return;
 	}
 
 	if (apatch_active) {
 		kasumi_root_policy_owner = KSM_POLICY_OWNER_APATCH;
 		kasumi_root_spoof_allowed = true;
-		pr_info("Kasumi: root policy owner: APatch\n");
+		pr_info("Kasumi Next: root policy owner: APatch\n");
 		return;
 	}
 
 	kasumi_root_mask |= KASUMI_ROOT_NON_ROOT;
-	pr_warn("Kasumi: no supported root policy owner (mask=0x%x), spoofing disabled\n",
+	pr_warn("Kasumi Next: no supported root policy owner (mask=0x%x), spoofing disabled\n",
 		kasumi_root_mask);
 }
 
