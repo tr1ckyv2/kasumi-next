@@ -202,47 +202,65 @@ make -C /path/to/kernel ARCH=arm64 M=$(pwd)/src modules
 
 ### Built-in build for non-GKI kernels (Sakura.MTX 5.4)
 
-This branch adds an in-tree built-in build for the OnePlus 9 Pro
-(`Sakura.MTX-OP9-Pro`, Linux 5.4). The core builds into the kernel image as
-`CONFIG_KASUMI_NEXT=y`; no `.ko` is loaded or signed.
+This branch adds an experimental in-tree built-in path for the OnePlus 9 Pro
+(`Sakura.MTX-OP9-Pro`, Linux 5.4). It is **not** a finished port yet.
 
-From this repository, run:
+Before any device test, confirm the exact Sakura base: kernel repository
+commit, device defconfig, toolchain, and whether the ZIP source commit matches
+the GitHub branch. Check the final build `.config`, not only the defconfig.
+
+#### First boot test: built-in smoke driver (module support stays off)
+
+Use smoke mode for the first trial. It installs only a minimal built-in driver
+that prints one line at init. It does not touch filesystems, Hosts, or
+KernelSU, and it does not change `CONFIG_MODULES` or `CONFIG_KPROBES`.
 
 ```bash
-scripts/integrate-kernel-tree.sh --kernel /path/to/Sakura.MTX-OP9-Pro
+scripts/integrate-kernel-tree.sh --kernel /path/to/Sakura.MTX-OP9-Pro --smoke
 ```
 
-The script copies `src/` to `drivers/kasumi`, adds the Kconfig source to
-`drivers/Kconfig`, appends the Kbuild line to `drivers/Makefile`, and adds
-the required configs to `arch/arm64/configs/sakura_defconfig`:
-
-- `CONFIG_MODULES=y` (Linux 5.4 `KPROBES` depends on it)
-- `CONFIG_KPROBES=y`
-- `CONFIG_KALLSYMS=y`
-- `CONFIG_KALLSYMS_ALL=y`
-- `CONFIG_KASUMI_NEXT=y`
-
-Then build the kernel with the Sakura.MTX toolchain:
+Build with the Sakura.MTX toolchain:
 
 ```bash
 make ARCH=arm64 LLVM=1 O=../SAKURA_OUT sakura_defconfig
 make ARCH=arm64 LLVM=1 O=../SAKURA_OUT olddefconfig
 make ARCH=arm64 LLVM=1 O=../SAKURA_OUT -j$(nproc) Image
+grep -E '^(CONFIG_MODULES=|# CONFIG_MODULES is not set)' ../SAKURA_OUT/.config
+test -s ../SAKURA_OUT/arch/arm64/boot/Image
 ```
 
-Replace the `make` flags with the tree's normal build flags if needed.
-Re-run the script after updating Kasumi Next. To remove the integration, revert
-`drivers/Kconfig`, `drivers/Makefile`, `arch/arm64/configs/sakura_defconfig`
-and delete `drivers/kasumi`.
+Expected: the final `.config` says `# CONFIG_MODULES is not set`, and the full
+`Image` exists. Keep a known-good boot image for rollback before flashing.
+After boot, run:
 
-After boot, check `dmesg | grep -i kasumi` for `Kasumi Next: === INIT START`.
-The built-in core still needs KernelSU or APatch in the kernel for root access;
-this tree already carries `drivers/staging/ksu-next`.
+```sh
+dmesg | grep -i 'built-in boot smoke'
+```
 
-Verified on the Sakura.MTX 5.4.305 source: the in-tree built-in objects compile
-(`drivers/kasumi/built-in.a`). Full `Image` link, boot, hardware behavior and
-KernelSU interaction are not yet tested. No-LKM packaging in Kagami is not part
-of this branch yet.
+Expected line: `Kasumi Next: built-in boot smoke driver initialized`.
+This proves only that the built-in init path runs. It does not prove that
+Kasumi works on Linux 5.4.
+
+To remove smoke mode, revert `drivers/Kconfig`, `drivers/Makefile`, and
+`arch/arm64/configs/sakura_defconfig`, then delete
+`drivers/kasumi_boot_smoke`.
+
+#### Full built-in core (later trial, not first)
+
+The default mode copies `src/` to `drivers/kasumi` and enables
+`CONFIG_KASUMI_NEXT=y`. It also enables `CONFIG_MODULES=y` because Linux 5.4
+`KPROBES` depends on it, plus `CONFIG_KPROBES=y`, `CONFIG_KALLSYMS=y`, and
+`CONFIG_KALLSYMS_ALL=y`. That is a separate decision from the first smoke
+test.
+
+```bash
+scripts/integrate-kernel-tree.sh --kernel /path/to/Sakura.MTX-OP9-Pro
+```
+
+The full core is not yet tested on hardware. Compile evidence on the
+Sakura.MTX 5.4.305 source was only `drivers/kasumi/built-in.a`. It does not
+show that the full `Image` links, the phone boots, or Kagami connects. No-LKM
+packaging in Kagami is not part of this branch yet.
 
 See [docs/oneplus9pro-5.4-builtin.md](./docs/oneplus9pro-5.4-builtin.md) for
 porting notes (`fops->iterate`, `cancel_work`, fsnotify API differences) and

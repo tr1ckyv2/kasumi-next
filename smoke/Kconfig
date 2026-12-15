@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0
+config KASUMI_BOOT_SMOKE
+	bool "Kasumi Next built-in boot smoke driver"
+	depends on ARM64
+	help
+	  Build a minimal built-in driver for the first boot test on a
+	  non-GKI kernel. It only prints one line at init and does not touch
+	  filesystems, Hosts, or KernelSU.

@@ -3,6 +3,51 @@
 This branch adds built-in support for non-GKI kernels. The first target is
 OnePlus 9 Pro on Linux 5.4 (Sakura.MTX kernel tree).
 
+## Confirm the Sakura base first
+
+Do not assume the GitHub branch tip, the Telegram ZIP source, the device
+configuration, and the toolchain are the same. Record these before a test:
+
+- Sakura kernel repository commit and the ZIP source commit.
+- Exact device defconfig used for OnePlus 9 Pro (`lemonade`).
+- Exact toolchain and build command.
+
+After `olddefconfig`, check the final build `.config`. The defconfig alone does
+not prove that module support is off.
+
+## Trial 1: built-in smoke driver with module support off
+
+Install only the minimal built-in driver. It prints one line at init and does
+not touch filesystems, Hosts, or KernelSU.
+
+```sh
+scripts/integrate-kernel-tree.sh --kernel /path/to/op9-kernel --smoke
+make ARCH=arm64 LLVM=1 O=../SAKURA_OUT sakura_defconfig
+make ARCH=arm64 LLVM=1 O=../SAKURA_OUT olddefconfig
+make ARCH=arm64 LLVM=1 O=../SAKURA_OUT -j$(nproc) Image
+grep -E '^(CONFIG_MODULES=|# CONFIG_MODULES is not set)' ../SAKURA_OUT/.config
+test -s ../SAKURA_OUT/arch/arm64/boot/Image
+```
+
+Expected final `.config` line: `# CONFIG_MODULES is not set`. Smoke mode does
+not change `CONFIG_MODULES` or `CONFIG_KPROBES`. If the final `.config` has
+`CONFIG_MODULES=y`, stop and clarify the Sakura base before flashing.
+
+Keep a known-good boot image for rollback. Flash the smoke image and check:
+
+```sh
+dmesg | grep -i 'built-in boot smoke'
+```
+
+Expected: `Kasumi Next: built-in boot smoke driver initialized`.
+
+Success means the built-in init path runs. It does not prove Kasumi 5.4
+compatibility. Remove smoke mode by reverting `drivers/Kconfig`,
+`drivers/Makefile`, and the defconfig, then deleting
+`drivers/kasumi_boot_smoke`.
+
+## Full built-in core: later trial
+
 ## What the kernel needs
 
 - `CONFIG_ARM64=y`
@@ -28,7 +73,9 @@ scripts/integrate-kernel-tree.sh --kernel /path/to/op9-kernel
 
 The script copies `src/` into `drivers/kasumi`, adds the Kconfig source and
 the `drivers/Makefile` object line, and appends the required configs to
-`arch/arm64/configs/sakura_defconfig`. Re-run it after changing Kasumi Next.
+`arch/arm64/configs/sakura_defconfig`. This default mode sets
+`CONFIG_MODULES=y` because Linux 5.4 `KPROBES` depends on it. Use `--smoke`
+for the first trial instead. Re-run it after changing Kasumi Next.
 
 Then build the kernel with the same toolchain as the Sakura.MTX tree:
 
@@ -63,6 +110,12 @@ make ARCH=arm64 LLVM=1 O=../SAKURA_OUT -j$(nproc) Image
 
 ## Not yet verified
 
+- Full kernel `Image` link from the built-in core.
 - Full kernel boot and runtime behavior on OnePlus 9 Pro hardware.
 - KernelSU / APatch manager interaction with the built-in core.
 - All hiding and evasion subsystems on 5.4 (fanotify is absent in this tree).
+- Kagami embedded detection, no-LKM operation, and embedded rule application.
+
+Earlier compile evidence on Sakura.MTX 5.4.305 only showed that the in-tree
+objects compile (`drivers/kasumi/built-in.a`). That is not boot or runtime
+evidence.
