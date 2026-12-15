@@ -63,11 +63,11 @@ static struct kasumi_whiteout_entry *kasumi_whiteout_find(const char *path)
 
 int kasumi_whiteout_check(const char *path)
 {
-	if (!kasumi_feature_active(KSM_FEATURE_WHITEOUT))
-		return 0;
 	struct kasumi_whiteout_entry *entry;
 	int found = 0;
 
+	if (!kasumi_feature_active(KSM_FEATURE_WHITEOUT))
+		return 0;
 	if (!path || !READ_ONCE(kasumi_whiteout_count))
 		return 0;
 
