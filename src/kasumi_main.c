@@ -22,6 +22,7 @@ MODULE_DESCRIPTION("Kasumi Next kernel module");
 #endif
 MODULE_VERSION(KASUMI_VERSION);
 MODULE_SOFTDEP("pre: kernelsu");
+#ifdef MODULE
 #ifdef MODULE_IMPORT_NS
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 0, 0)
 MODULE_IMPORT_NS(ANDROID_GKI_VFS_EXPORT_ONLY);
@@ -34,6 +35,7 @@ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 MODULE_IMPORT_NS(ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 #endif
 #endif
+#endif
 
 static int __init kasumi_lkm_init(void)
 {
@@ -41,16 +43,22 @@ static int __init kasumi_lkm_init(void)
 
 	if (ret)
 		return ret;
+#ifdef MODULE
 	kasumi_module_sysfs_hide();
+#endif
 	return 0;
 }
 
+#ifdef MODULE
 static void __exit kasumi_lkm_exit(void)
 {
 	kasumi_bootstrap_exit();
 	kasumi_instance_exit();
 	kasumi_module_sysfs_exit();
 }
+#endif
 
 module_init(kasumi_lkm_init);
+#ifdef MODULE
 module_exit(kasumi_lkm_exit);
+#endif

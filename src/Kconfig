@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0
+config KASUMI_NEXT
+	bool "Kasumi Next path control core (built-in)"
+	depends on ARM64
+	depends on KPROBES
+	depends on KALLSYMS
+	depends on KALLSYMS_ALL
+	help
+	  Build the Kasumi Next core into the kernel image instead of loading
+	  kasumi_lkm.ko as a module. The kernel must provide KPROBES and
+	  KALLSYMS_ALL because the core resolves unexported VFS symbols at
+	  initialization. This is intended for non-GKI vendor kernels.

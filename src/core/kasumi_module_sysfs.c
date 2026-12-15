@@ -132,6 +132,10 @@ void kasumi_module_sysfs_hide(void)
 	struct module *mod = THIS_MODULE;
 	struct module_attribute *attr;
 
+	/* Built-in code has no module metadata in sysfs. */
+	if (!mod)
+		return;
+
 	/* Init and exit are serialized by the module loader. Keep its original
 	 * kobject reference: mod_kobject_put() must still complete at unload.
 	 */
@@ -167,6 +171,8 @@ void kasumi_module_sysfs_exit(void)
 #if defined(CONFIG_SYSFS) && defined(CONFIG_KALLSYMS)
 	struct module *mod = THIS_MODULE;
 
+	if (!mod)
+		return;
 	kasumi_module_notes_attrs_free(mod);
 	kasumi_module_sect_attrs_free(mod);
 #endif

@@ -434,6 +434,9 @@ noinline KASUMI_NOCFI void kasumi_synchronize_rcu_tasks(void)
 
 noinline KASUMI_NOCFI int kasumi_module_refcount(struct module *module)
 {
+	/* Built-in code has no struct module; module_refcount() would dereference NULL. */
+	if (!module)
+		return 0;
 	return kasumi_module_refcount_ptr(module);
 }
 

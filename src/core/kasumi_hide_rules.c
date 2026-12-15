@@ -289,8 +289,14 @@ void kasumi_hide_rules_stop(void)
 bool kasumi_hide_rules_quiesce(void)
 {
 	hide_stop_new();
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 	if (cancel_work(&hide_work))
 		atomic_dec(&hide_jobs);
+#else
+	/* cancel_work() is not available before 5.10 in this tree. */
+	if (cancel_work_sync(&hide_work))
+		atomic_dec(&hide_jobs);
+#endif
 	if (atomic_read(&hide_jobs))
 		return false;
 	/* No producer can queue and no resolver can block now. Drain the

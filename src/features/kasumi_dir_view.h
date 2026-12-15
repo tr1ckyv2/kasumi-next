@@ -56,7 +56,7 @@ kasumi_dir_iterator(const struct file_operations *ops)
 {
 	if (!ops)
 		return NULL;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 5, 0)
+#ifdef KASUMI_HAS_ITERATE_FOP
 	if (!ops->iterate_shared)
 		return ops->iterate;
 #endif

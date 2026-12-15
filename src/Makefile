@@ -1,6 +1,11 @@
-# make -C $KDIR ARCH=arm64 M=$(pwd) modules
+# External build: make -C $KDIR ARCH=arm64 M=$(pwd) modules
 # For ddk: ddk build android17-6.18  (KDIR set by container)
+# In-tree build: copy this directory to drivers/kasumi in the kernel tree
+# and enable CONFIG_KASUMI_NEXT=y.
 
+ifeq ($(KBUILD_EXTMOD),)
+obj-$(CONFIG_KASUMI_NEXT) += kasumi_lkm.o
+else
 KDIR ?= /lib/modules/$(shell uname -r)/build
 MDIR := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 ODIR := $(MDIR)
@@ -13,6 +18,7 @@ KBUILD_ARGS := M=$(MDIR)
 endif
 
 obj-m += kasumi_lkm.o
+endif
 # core/kasumi_sop_shadow.o owns the sb->s_op shadow used by dirhijack's virtual
 # inode reclaim callbacks. The dead features/kasumi_sop_override.o stub it
 # supersedes was removed.
@@ -73,6 +79,12 @@ kasumi_lkm-objs := \
 	features/kasumi_fake_selinuxfs_access.o
 
 kasumi_lkm-$(CONFIG_ARM64) += hooks/arm64/kasumi_patch_memory.o
+
+# Linux 5.8 removed fops->iterate; some vendor trees removed it back to 5.4.
+kasumi-legacy-iterate := $(shell grep -c '\*iterate[^_]' $(srctree)/include/linux/fs.h)
+ifneq ($(kasumi-legacy-iterate),0)
+ccflags-y += -DKASUMI_HAS_ITERATE_FOP
+endif
 
 ccflags-y += -gz=none
 # Keep native rwsem inlines without requiring newer Android tracing helpers.
@@ -154,11 +166,13 @@ ccflags-y += -I$(KASUMI_SRC_DIR)/features
 # Do NOT add -fno-sanitize=cfi here: init/exit must have kernel-expected CFI type for
 # do_one_initcall. Use KASUMI_NOCFI only on functions that make indirect calls to resolved symbols.
 
+ifneq ($(KBUILD_EXTMOD),)
 all:
 	$(MAKE) -C $(KDIR) $(KBUILD_ARGS) ARCH=arm64 modules
 
 clean:
 	$(MAKE) -C $(KDIR) $(KBUILD_ARGS) clean 2>/dev/null || true
 	rm -rf .tmp_versions
-	@find . -maxdepth 1 -type f ! -name '*.c' ! -name '*.h' ! -name 'Makefile' ! -name '*.md' ! -name '.gitignore' -exec rm -f {} + 2>/dev/null || true
+	@find . -maxdepth 1 -type f ! -name '*.c' ! -name '*.h' ! -name 'Makefile' ! -name 'Kconfig' ! -name '*.md' ! -name '.gitignore' -exec rm -f {} + 2>/dev/null || true
 .PHONY: all clean
+endif
