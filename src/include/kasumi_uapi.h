@@ -222,6 +222,12 @@ struct kasumi_spoof_kstat {
 #define KSM_FEATURE_SAFE_RULE_RETIRE (1U << 16)
 /* Process camouflage: mask kasumi-related comm as kernel worker threads. */
 #define KSM_FEATURE_PROCESS_CAMO (1U << 17)
+/* Property, uname and cmdline spoofing for selected readers. */
+#define KSM_FEATURE_PROPERTY_SPOOF (1U << 18)
+#define KSM_FEATURE_UNAME_SPOOF    (1U << 19)
+#define KSM_FEATURE_CMDLINE_SPOOF  (1U << 20)
+#define KSM_FEATURE_WHITEOUT       (1U << 21)
+#define KSM_FEATURE_STATX_OVERRIDE (1U << 22)
 
 #define KSM_USER_HIDE_PATH_MAX 4096
 #define KSM_USER_HIDE_LIVE 0
@@ -245,6 +251,30 @@ struct kasumi_camo_rule {
     __u32 flags;
     char original_comm[16];
     char masked_comm[16];
+};
+
+#define KSM_UTS_SYSNAME  (1U << 0)
+#define KSM_UTS_NODENAME (1U << 1)
+#define KSM_UTS_RELEASE  (1U << 2)
+#define KSM_UTS_VERSION  (1U << 3)
+#define KSM_UTS_MACHINE  (1U << 4)
+
+#define KSM_UTS_FIELD_MAX 65
+
+struct kasumi_uname_override {
+	__u32 flags;
+	char sysname[KSM_UTS_FIELD_MAX];
+	char nodename[KSM_UTS_FIELD_MAX];
+	char release[KSM_UTS_FIELD_MAX];
+	char version[KSM_UTS_FIELD_MAX];
+	char machine[KSM_UTS_FIELD_MAX];
+};
+
+#define KSM_CMDLINE_MAX 2048
+
+struct kasumi_cmdline_override {
+	__u32 length;
+	char value[KSM_CMDLINE_MAX];
 };
 
 struct kasumi_user_hide_arg {
@@ -436,6 +466,9 @@ struct kasumi_conflict_ack_arg {
 #define KSM_IOC_USER_HIDE_RETRY _IOWR(KSM_IOC_MAGIC, 44, struct kasumi_user_hide_arg)
 
 #define KSM_IOC_WATCH_INSTANCE _IOWR(KSM_IOC_MAGIC, 45, struct kasumi_instance_arg)
+/* Commands 55-56: uname and cmdline override. */
+#define KSM_IOC_SET_UNAME   _IOW(KSM_IOC_MAGIC, 55, struct kasumi_uname_override)
+#define KSM_IOC_SET_CMDLINE _IOW(KSM_IOC_MAGIC, 56, struct kasumi_cmdline_override)
 
 /* Diagnostics remain available while a loaded instance is quiescing. */
 #define KSM_IOC_GET_CONFLICTS _IOR(KSM_IOC_MAGIC, 46, struct kasumi_conflicts_arg)
