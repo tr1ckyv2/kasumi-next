@@ -228,6 +228,8 @@ struct kasumi_spoof_kstat {
 #define KSM_FEATURE_CMDLINE_SPOOF  (1U << 20)
 #define KSM_FEATURE_WHITEOUT       (1U << 21)
 #define KSM_FEATURE_STATX_OVERRIDE (1U << 22)
+/* d_path and proc symlink cleanup. */
+#define KSM_FEATURE_DPATH_CLEAN   (1U << 23)
 
 #define KSM_USER_HIDE_PATH_MAX 4096
 #define KSM_USER_HIDE_LIVE 0
@@ -276,6 +278,24 @@ struct kasumi_cmdline_override {
 	__u32 length;
 	char value[KSM_CMDLINE_MAX];
 };
+
+/* Property spoof rule. KSM_PROP_FLAG_PREFIX matches by name prefix. */
+#define KSM_PROP_NAME_MAX  128
+#define KSM_PROP_VALUE_MAX 92
+#define KSM_PROP_FLAG_PREFIX 0x02
+
+struct kasumi_property_rule {
+    __u32 flags;
+    char name[KSM_PROP_NAME_MAX];
+    char value[KSM_PROP_VALUE_MAX];
+};
+
+/* Whiteout rule marker for kasumi_syscall_arg.type. */
+#define KSM_RULE_TYPE_WHITEOUT 3
+
+/* statx attribute bits the override can clear. */
+#define KSM_STATX_CLEAR_MOUNT_ROOT  0x00008000U
+#define KSM_STATX_CLEAR_MOUNT_POINT 0x00010000U
 
 struct kasumi_user_hide_arg {
     __u32 size;
@@ -471,6 +491,13 @@ struct kasumi_conflict_ack_arg {
 #define KSM_IOC_SET_CMDLINE _IOW(KSM_IOC_MAGIC, 56, struct kasumi_cmdline_override)
 
 /* Diagnostics remain available while a loaded instance is quiescing. */
+/* Commands 57-61: property, whiteout and statx policy. */
+#define KSM_IOC_SET_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 57, struct kasumi_property_rule)
+#define KSM_IOC_DEL_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 58, struct kasumi_property_rule)
+#define KSM_IOC_ADD_WHITEOUT       _IOW(KSM_IOC_MAGIC, 59, struct kasumi_syscall_arg)
+#define KSM_IOC_DEL_WHITEOUT       _IOW(KSM_IOC_MAGIC, 60, struct kasumi_syscall_arg)
+#define KSM_IOC_SET_STATX_POLICY   _IOW(KSM_IOC_MAGIC, 61, __u32)
+
 #define KSM_IOC_GET_CONFLICTS _IOR(KSM_IOC_MAGIC, 46, struct kasumi_conflicts_arg)
 #define KSM_IOC_ACK_CONFLICTS _IOW(KSM_IOC_MAGIC, 47, struct kasumi_conflict_ack_arg)
 

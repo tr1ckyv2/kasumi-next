@@ -77,6 +77,11 @@
 #include "kasumi_mount_view.h"
 #include "kasumi_proc_seq.h"
 #include "kasumi_fake_selinuxfs_access.h"
+#include "kasumi_process_camo.h"
+#include "kasumi_property_spoof.h"
+#include "kasumi_whiteout.h"
+#include "kasumi_statx_hook.h"
+#include "kasumi_path_policy.h"
 /* ======================================================================
  * Part 15: Dispatch Handler (ioctl only; all commands use KSM_IOC_* from kasumi_uapi.h)
  * GET_FD is delivered by reboot task_work -> kasumi_install_anon_fd()
@@ -687,6 +692,60 @@ hide_done:
 
 static int kasumi_apply_path_rule_owned(unsigned int cmd, char *src,
 				       char *target, u32 flags);
+
+/*
+ * Hiding and evasion commands. Each one copies its own argument struct, calls
+ * the subsystem that owns the rule table, and returns the subsystem's error.
+ */
+static int kasumi_ioctl_camo(unsigned long cmd, void __user *arg)
+{
+	struct kasumi_camo_rule rule;
+
+	if (copy_from_user(&rule, arg, sizeof(rule)))
+		return -EFAULT;
+	return cmd == KSM_IOC_SET_CAMO_RULE ? kasumi_camo_add_rule(&rule)
+					    : kasumi_camo_del_rule(&rule);
+}
+
+static int kasumi_ioctl_property(unsigned long cmd, void __user *arg)
+{
+	struct kasumi_property_rule rule;
+
+	if (copy_from_user(&rule, arg, sizeof(rule)))
+		return -EFAULT;
+	if (cmd == KSM_IOC_SET_PROPERTY_RULE)
+		return kasumi_prop_add_rule(rule.name, rule.value, rule.flags);
+	return kasumi_prop_del_rule(rule.name);
+}
+
+static int kasumi_ioctl_whiteout(unsigned long cmd, void __user *arg)
+{
+	struct kasumi_syscall_arg rule;
+	char *path;
+	int ret;
+
+	memset(&rule, 0, sizeof(rule));
+	if (copy_from_user(&rule, arg, sizeof(rule)))
+		return -EFAULT;
+	if (!rule.src)
+		return -EINVAL;
+	path = strndup_user(rule.src, KSM_MAX_LEN_PATHNAME);
+	if (IS_ERR(path))
+		return PTR_ERR(path);
+	ret = cmd == KSM_IOC_ADD_WHITEOUT ? kasumi_whiteout_add(path, rule.type)
+					 : kasumi_whiteout_del(path);
+	kfree(path);
+	return ret;
+}
+
+static int kasumi_ioctl_statx(void __user *arg)
+{
+	__u32 clear_mask;
+
+	if (copy_from_user(&clear_mask, arg, sizeof(clear_mask)))
+		return -EFAULT;
+	return kasumi_statx_set_policy(clear_mask);
+}
 
 static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 {
@@ -1799,6 +1858,21 @@ static KASUMI_NOCFI long kasumi_dev_ioctl(struct file *file, unsigned int cmd,
 	case KSM_IOC_ADD_SPOOF_KSTAT:
 	case KSM_IOC_UPDATE_SPOOF_KSTAT:
 		ret = kasumi_dispatch_cmd(cmd, (void __user *)arg);
+		break;
+	case KSM_IOC_SET_CAMO_RULE:
+	case KSM_IOC_DEL_CAMO_RULE:
+		ret = kasumi_ioctl_camo(cmd, (void __user *)arg);
+		break;
+	case KSM_IOC_SET_PROPERTY_RULE:
+	case KSM_IOC_DEL_PROPERTY_RULE:
+		ret = kasumi_ioctl_property(cmd, (void __user *)arg);
+		break;
+	case KSM_IOC_ADD_WHITEOUT:
+	case KSM_IOC_DEL_WHITEOUT:
+		ret = kasumi_ioctl_whiteout(cmd, (void __user *)arg);
+		break;
+	case KSM_IOC_SET_STATX_POLICY:
+		ret = kasumi_ioctl_statx((void __user *)arg);
 		break;
 	case KSM_IOC_PREPARE_UNLOAD:
 		ret = kasumi_ioctl_prepare_unload((void __user *)arg);
