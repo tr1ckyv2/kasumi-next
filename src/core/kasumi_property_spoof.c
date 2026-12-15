@@ -34,6 +34,41 @@
 #include "kasumi_path_policy.h"
 #include "kasumi_property_spoof.h"
 
+/*
+ * Kretprobe register access. kasumi_vfs_hooks.c defines these privately for
+ * five architectures; the header does not publish them, so mirror the same
+ * forms here instead of reaching across translation units.
+ */
+#ifndef KASUMI_REG0
+#if defined(__aarch64__)
+#define KASUMI_REG0(regs) ((regs)->regs[0])
+#elif defined(__x86_64__)
+#define KASUMI_REG0(regs) ((regs)->di)
+#elif defined(__i386__)
+#define KASUMI_REG0(regs) ((regs)->ax)
+#elif defined(__arm__)
+#define KASUMI_REG0(regs) ((regs)->uregs[0])
+#else
+#define KASUMI_REG0(regs) (0)
+#endif
+#endif
+
+#ifndef KASUMI_REG1
+#if defined(__aarch64__)
+#define KASUMI_REG1(regs) ((regs)->regs[1])
+#elif defined(__x86_64__)
+#define KASUMI_REG1(regs) ((regs)->si)
+#elif defined(__i386__)
+#define KASUMI_REG1(regs) ((regs)->dx)
+#elif defined(__arm__)
+#define KASUMI_REG1(regs) ((regs)->uregs[1])
+#else
+#define KASUMI_REG1(regs) (0)
+#endif
+#endif
+
+
+
 /* ======================================================================
  * Property rule storage
  * ====================================================================== */

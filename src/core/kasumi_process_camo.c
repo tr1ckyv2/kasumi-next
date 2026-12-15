@@ -35,6 +35,41 @@
 #include "kasumi_path_policy.h"
 #include "kasumi_process_camo.h"
 
+/*
+ * Kretprobe register access. kasumi_vfs_hooks.c defines these privately for
+ * five architectures; the header does not publish them, so mirror the same
+ * forms here instead of reaching across translation units.
+ */
+#ifndef KASUMI_REG0
+#if defined(__aarch64__)
+#define KASUMI_REG0(regs) ((regs)->regs[0])
+#elif defined(__x86_64__)
+#define KASUMI_REG0(regs) ((regs)->di)
+#elif defined(__i386__)
+#define KASUMI_REG0(regs) ((regs)->ax)
+#elif defined(__arm__)
+#define KASUMI_REG0(regs) ((regs)->uregs[0])
+#else
+#define KASUMI_REG0(regs) (0)
+#endif
+#endif
+
+#ifndef KASUMI_REG1
+#if defined(__aarch64__)
+#define KASUMI_REG0(regs) ((regs)->regs[1])
+#elif defined(__x86_64__)
+#define KASUMI_REG0(regs) ((regs)->si)
+#elif defined(__i386__)
+#define KASUMI_REG0(regs) ((regs)->dx)
+#elif defined(__arm__)
+#define KASUMI_REG0(regs) ((regs)->uregs[1])
+#else
+#define KASUMI_REG0(regs) (0)
+#endif
+#endif
+
+
+
 #define KSM_CAMO_DEFAULT_COMM "kworker/0:2"
 #define KSM_CAMO_HASH_BITS    6
 #define KSM_CAMO_MAX_ENTRIES  64
@@ -233,7 +268,7 @@ static int kasumi_camo_krp_get_task_comm_ret(struct kretprobe_instance *ri,
 	if (IS_ERR_OR_NULL(buf))
 		return 0;
 
-	task = (struct task_struct *)KASUMI_REG1(regs);
+	task = (struct task_struct *)KASUMI_REG0(regs);
 	if (!task)
 		return 0;
 
