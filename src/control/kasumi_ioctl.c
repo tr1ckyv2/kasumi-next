@@ -82,6 +82,7 @@
 #include "kasumi_whiteout.h"
 #include "kasumi_statx_hook.h"
 #include "kasumi_path_policy.h"
+#include "kasumi_conflict_resolver.h"
 /* ======================================================================
  * Part 15: Dispatch Handler (ioctl only; all commands use KSM_IOC_* from kasumi_uapi.h)
  * GET_FD is delivered by reboot task_work -> kasumi_install_anon_fd()
@@ -585,7 +586,9 @@ out:
 	return ret;
 }
 
-int KASUMI_NOCFI kasumi_add_hide_rule(const char *path, u32 rule_flags)
+static int KASUMI_NOCFI kasumi_add_hide_rule_internal(const char *path,
+						       u32 rule_flags,
+						       bool track_conflict)
 {
 	struct kasumi_hide_entry *new_hide = NULL, *hide_entry;
 	struct inode *target_inode = NULL, *parent_inode = NULL;
@@ -595,6 +598,7 @@ int KASUMI_NOCFI kasumi_add_hide_rule(const char *path, u32 rule_flags)
 	u64 generation = kasumi_batch_generation();
 	int ret;
 	bool projected;
+	struct kasumi_conflict_pending pending = {0};
 
 	if (!path || path[0] != '/')
 		return -EINVAL;
@@ -618,6 +622,10 @@ int KASUMI_NOCFI kasumi_add_hide_rule(const char *path, u32 rule_flags)
 		if (ret)
 			goto hide_done;
 	}
+	if (track_conflict)
+		kasumi_conflict_prepare_add(src, NULL,
+					    KASUMI_CONFLICT_RULE_HIDE,
+					    rule_flags, 0, &pending);
 	new_hide = kzalloc(sizeof(*new_hide), GFP_KERNEL);
 	if (!new_hide) {
 		ret = -ENOMEM;
@@ -633,6 +641,7 @@ int KASUMI_NOCFI kasumi_add_hide_rule(const char *path, u32 rule_flags)
 	if (ret)
 		goto hide_done;
 	new_hide->rule_flags = rule_flags;
+	new_hide->rule_type = KASUMI_CONFLICT_RULE_HIDE;
 	new_hide->storage_managed = kasumi_hide_storage_parent(parent_inode);
 	if (!projected) {
 		ret = kasumi_control_hide(src, rule_flags);
@@ -678,6 +687,8 @@ int KASUMI_NOCFI kasumi_add_hide_rule(const char *path, u32 rule_flags)
 	new_hide = NULL;
 	mutex_unlock(&kasumi_config_mutex);
 hide_done:
+	if (track_conflict && ret == 0)
+		kasumi_conflict_commit_add(&pending);
 	if (new_hide) {
 		kfree(new_hide->path);
 		kfree(new_hide);
@@ -690,8 +701,14 @@ hide_done:
 	return ret;
 }
 
+int KASUMI_NOCFI kasumi_add_hide_rule(const char *path, u32 rule_flags)
+{
+	return kasumi_add_hide_rule_internal(path, rule_flags, false);
+}
+
 static int kasumi_apply_path_rule_owned(unsigned int cmd, char *src,
-				       char *target, u32 flags);
+				       char *target, u32 flags,
+				       bool track_conflict);
 
 /*
  * Hiding and evasion commands. Each one copies its own argument struct, calls
@@ -732,8 +749,24 @@ static int kasumi_ioctl_whiteout(unsigned long cmd, void __user *arg)
 	path = strndup_user(rule.src, KSM_MAX_LEN_PATHNAME);
 	if (IS_ERR(path))
 		return PTR_ERR(path);
-	ret = cmd == KSM_IOC_ADD_WHITEOUT ? kasumi_whiteout_add(path, rule.type)
-					 : kasumi_whiteout_del(path);
+	if (cmd == KSM_IOC_ADD_WHITEOUT) {
+		struct kasumi_conflict_pending pending;
+
+		kasumi_conflict_prepare_add(path, NULL,
+					    KASUMI_CONFLICT_RULE_WHITEOUT,
+					    rule.type, 0, &pending);
+		ret = kasumi_whiteout_add(path, rule.type);
+		if (!ret)
+			kasumi_conflict_commit_add(&pending);
+	} else {
+		struct kasumi_rule_meta removed = {0};
+
+		removed.rule_type = KASUMI_CONFLICT_RULE_WHITEOUT;
+		removed.flags = KSM_RULE_TYPE_WHITEOUT;
+		ret = kasumi_whiteout_del(path);
+		if (!ret)
+			kasumi_conflict_on_rule_removed_meta(path, &removed);
+	}
 	kfree(path);
 	return ret;
 }
@@ -767,6 +800,7 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 		kasumi_sop_shadow_reap();
 		kasumi_fake_mi_invalidate_all();
 		kasumi_store_drain();
+		kasumi_conflict_resolver_reset();
 		return 0;
 	}
 
@@ -1036,9 +1070,9 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 	}
 
 	if (cmd == KSM_IOC_GET_FEATURES) {
-		int features = kasumi_bootstrap_quiesce_supported()
-				   ? KSM_FEATURE_QUIESCE
-				   : 0;
+		int features = READ_ONCE(kasumi_feature_installed_mask);
+		if (kasumi_bootstrap_quiesce_supported())
+			features |= KSM_FEATURE_QUIESCE;
 		if (kasumi_hide_rules_available())
 			features |= KSM_FEATURE_MANAGED_HIDE;
 		features |= KSM_FEATURE_KSTAT_SPOOF;
@@ -1190,7 +1224,7 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 		}
 	}
 
-	return kasumi_apply_path_rule_owned(cmd, src, target, req.type);
+	return kasumi_apply_path_rule_owned(cmd, src, target, req.type, true);
 }
 
 static int kasumi_canonical_rule_path(const char *name, char **resolved,
@@ -1295,15 +1329,20 @@ put_path:
 }
 
 static int kasumi_apply_path_rule_owned(unsigned int cmd, char *src,
-				       char *target, u32 flags)
+				       char *target, u32 flags,
+				       bool track_conflict)
 {
 	struct kasumi_entry *entry;
 	struct kasumi_hide_entry *hide_entry;
 	struct kasumi_inject_entry *inject_entry;
 	struct kasumi_batch *batch = NULL;
+	struct kasumi_conflict_pending *conflict = NULL;
+	struct kasumi_rule_meta *removed_metas = NULL;
+	char *removed_path = NULL;
 	u64 generation;
 	u32 hash;
 	bool found = false;
+	int removed_count = 0;
 	int ret = 0;
 
 	if (!kasumi_batch_generation()) {
@@ -1325,6 +1364,17 @@ static int kasumi_apply_path_rule_owned(unsigned int cmd, char *src,
 		char *mat_src = NULL, *mat_tgt = NULL;
 
 		if (!src || !target) { ret = -EINVAL; break; }
+
+		if (track_conflict) {
+			conflict = kzalloc(sizeof(*conflict), GFP_KERNEL);
+			if (!conflict) {
+				ret = -ENOMEM;
+				break;
+			}
+			kasumi_conflict_prepare_add(
+				src, target, KASUMI_CONFLICT_RULE_MERGE, flags, 0,
+				conflict);
+		}
 
 		/* Resolve symlinks: d_absolute_path in iterate_dir returns
 		 * canonical paths (e.g. /product/overlay), while userspace sends
@@ -1370,6 +1420,7 @@ static int kasumi_apply_path_rule_owned(unsigned int cmd, char *src,
 					me->target_dentry = tgt_dentry;
 					me->life.first_generation = generation;
 					me->rule_flags = flags;
+					me->rule_type = KASUMI_CONFLICT_RULE_MERGE;
 					resolved_src = NULL;
 					tgt_dentry = NULL;
 					kasumi_batch_track(&me->life, KASUMI_BATCH_MERGE);
@@ -1440,6 +1491,17 @@ merge_done:
 			src = resolved_src;
 		}
 
+		if (track_conflict) {
+			conflict = kzalloc(sizeof(*conflict), GFP_KERNEL);
+			if (!conflict) {
+				ret = -ENOMEM;
+				goto add_rule_done;
+			}
+			kasumi_conflict_prepare_add(
+				src, target, KASUMI_CONFLICT_RULE_REDIRECT, flags,
+				0, conflict);
+		}
+
 		hash = full_name_hash(NULL, src, strlen(src));
 		new_entry = kzalloc(sizeof(*new_entry), GFP_KERNEL);
 		if (!new_entry) {
@@ -1449,6 +1511,7 @@ merge_done:
 		new_entry->src = kstrdup(src, GFP_KERNEL);
 		new_entry->target = kstrdup(target, GFP_KERNEL);
 		new_entry->rule_flags = flags;
+		new_entry->rule_type = KASUMI_CONFLICT_RULE_REDIRECT;
 		new_entry->src_hash = hash;
 		if (!new_entry->src || !new_entry->target) {
 			ret = -ENOMEM;
@@ -1539,7 +1602,7 @@ add_rule_done:
 	}
 
 	case KSM_IOC_HIDE_RULE:
-		ret = kasumi_add_hide_rule(src, flags);
+		ret = kasumi_add_hide_rule_internal(src, flags, track_conflict);
 		break;
 
 	case KSM_IOC_HIDE_OVERLAY_XATTRS:
@@ -1560,6 +1623,19 @@ add_rule_done:
 			iput(del_inode);
 		if (ret)
 			break;
+		if (track_conflict) {
+			removed_metas = kcalloc(KASUMI_CONFLICT_MAX_PATH_RULES,
+						sizeof(*removed_metas),
+						GFP_KERNEL);
+			removed_path = kstrdup(src, GFP_KERNEL);
+			if (!removed_metas || !removed_path) {
+				ret = -ENOMEM;
+				break;
+			}
+			removed_count = kasumi_rule_get_path_metas(
+				src, removed_metas,
+				KASUMI_CONFLICT_MAX_PATH_RULES);
+		}
 		hash = full_name_hash(NULL, src, strlen(src));
 		mutex_lock(&kasumi_config_mutex);
 		hlist_for_each_entry(entry,
@@ -1601,6 +1677,18 @@ apply_done:
 	kfree(target);
 	if (batch)
 		kasumi_batch_finish(batch, ret == 0);
+	if (track_conflict && ret == 0) {
+		int index;
+
+		if (conflict)
+			kasumi_conflict_commit_add(conflict);
+		for (index = 0; index < removed_count; index++)
+			kasumi_conflict_on_rule_removed_meta(
+				removed_path, &removed_metas[index]);
+	}
+	kfree(conflict);
+	kfree(removed_metas);
+	kfree(removed_path);
 	return ret;
 }
 
@@ -1621,7 +1709,8 @@ int kasumi_apply_path_rule(unsigned int command, const char *visible,
 			return -ENOMEM;
 		}
 	}
-	return kasumi_apply_path_rule_owned(command, visible_copy, source_copy, flags);
+	return kasumi_apply_path_rule_owned(command, visible_copy, source_copy,
+					    flags, false);
 }
 
 /* ======================================================================

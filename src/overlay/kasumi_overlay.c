@@ -56,6 +56,7 @@
 #include "kasumi_dir_view.h"
 #include "kasumi_vnode.h"
 #include "kasumi_fop_override.h"
+#include "kasumi_conflict_resolver.h"
 /* ======================================================================
  * Part 10: Inject Rule Helper
  * ====================================================================== */
@@ -566,6 +567,7 @@ static KASUMI_NOCFI int kasumi_add_path_entry(const char *src, const char *tgt,
 	entry->target = kstrdup(tgt, GFP_KERNEL);
 	entry->src_hash = full_name_hash(NULL, src, strlen(src));
 	entry->rule_flags = rule_flags;
+	entry->rule_type = KASUMI_CONFLICT_RULE_REDIRECT;
 	if (!entry->src || !entry->target)
 		goto fail;
 	ret = kasumi_entry_capture_source(entry, tgt);
@@ -687,6 +689,7 @@ static KASUMI_NOCFI int kasumi_register_nested_merge(const char *src_str,
 		me->resolved_src = resolved_src;
 		me->target_dentry = tgt_dentry;
 		me->rule_flags = rule_flags;
+		me->rule_type = KASUMI_CONFLICT_RULE_MERGE;
 		me->life.first_generation = generation;
 		if (me->src && me->target) {
 			kasumi_batch_track(&me->life, KASUMI_BATCH_MERGE);

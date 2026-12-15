@@ -99,6 +99,8 @@ struct kasumi_entry {
 	bool source_nofollow_stat_valid;
 	bool source_nofollow_path_valid;
 	u32 rule_flags;
+	u32 rule_type;
+	u32 module_id;
 	u32 src_hash;
 	struct hlist_node node;
 	struct hlist_node target_node;
@@ -113,6 +115,8 @@ struct kasumi_hide_entry {
 	u32 path_hash;
 	bool storage_managed;
 	u32 rule_flags;
+	u32 rule_type;
+	u32 module_id;
 	struct hlist_node node;
 	struct rcu_head rcu;
 };
@@ -139,6 +143,8 @@ struct kasumi_merge_entry {
 	struct kasumi_rule_index alias_index;
 	struct llist_node free_node;
 	u32 rule_flags;
+	u32 rule_type;
+	u32 module_id;
 	char *src;
 	char *target;
 	char *resolved_src;

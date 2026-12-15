@@ -95,6 +95,7 @@ extern int kasumi_mount_hide_vfsmnt_registered;
 extern int kasumi_mount_hide_mountinfo_registered;
 extern int kasumi_proc_proxy_registered;
 extern int kasumi_feature_enabled_mask;
+extern int kasumi_feature_installed_mask;
 extern int kasumi_statfs_kretprobe_registered;
 extern int kasumi_fscap_kretprobe_registered;
 extern int kasumi_fscaps_enabled;

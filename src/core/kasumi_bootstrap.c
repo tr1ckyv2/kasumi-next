@@ -429,11 +429,28 @@ int kasumi_bootstrap_init(void)
 	 * its own probes; they are independent of the VFS path layer above, so
 	 * a failure here disables that subsystem only.
 	 */
-	(void)kasumi_dpath_clean_init();
-	(void)kasumi_whiteout_init();
-	(void)kasumi_process_camo_init();
-	(void)kasumi_property_spoof_init();
-	if (kasumi_statx_hook_init())
+	if (!kasumi_dpath_clean_init())
+		WRITE_ONCE(kasumi_feature_installed_mask,
+			   READ_ONCE(kasumi_feature_installed_mask) |
+				   KSM_FEATURE_DPATH_CLEAN);
+	if (!kasumi_whiteout_init())
+		WRITE_ONCE(kasumi_feature_installed_mask,
+			   READ_ONCE(kasumi_feature_installed_mask) | KSM_FEATURE_WHITEOUT);
+	if (!kasumi_process_camo_init())
+		WRITE_ONCE(kasumi_feature_installed_mask,
+			   READ_ONCE(kasumi_feature_installed_mask) |
+				   KSM_FEATURE_PROCESS_CAMO);
+	if (!kasumi_property_spoof_init())
+		WRITE_ONCE(kasumi_feature_installed_mask,
+			   READ_ONCE(kasumi_feature_installed_mask) |
+				   (KSM_FEATURE_PROPERTY_SPOOF |
+				    KSM_FEATURE_UNAME_SPOOF |
+				    KSM_FEATURE_CMDLINE_SPOOF));
+	if (!kasumi_statx_hook_init())
+		WRITE_ONCE(kasumi_feature_installed_mask,
+			   READ_ONCE(kasumi_feature_installed_mask) |
+				   KSM_FEATURE_STATX_OVERRIDE);
+	else
 		pr_warn("kasumi: statx override unavailable\n");
 	(void)kasumi_conflict_resolver_init();
 
