@@ -32,6 +32,7 @@
 #include <linux/jhash.h>
 
 #include "kasumi_runtime.h"
+#include "hooks/kasumi_vfs_hooks.h"
 #include "kasumi_path_policy.h"
 #include "kasumi_process_camo.h"
 
@@ -233,7 +234,7 @@ static int kasumi_camo_krp_get_task_comm_ret(struct kretprobe_instance *ri,
 	if (IS_ERR_OR_NULL(buf))
 		return 0;
 
-	task = (struct task_struct *)KASUMI_REG1(regs);
+	task = (struct task_struct *)KASUMI_REG0(regs);
 	if (!task)
 		return 0;
 

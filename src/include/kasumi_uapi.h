@@ -220,6 +220,8 @@ struct kasumi_spoof_kstat {
 #define KSM_FEATURE_MANAGED_HIDE (1 << 14)
 #define KSM_FEATURE_RULE_BYPASS (1 << 15)
 #define KSM_FEATURE_SAFE_RULE_RETIRE (1U << 16)
+/* Process camouflage: mask kasumi-related comm as kernel worker threads. */
+#define KSM_FEATURE_PROCESS_CAMO (1U << 17)
 
 #define KSM_USER_HIDE_PATH_MAX 4096
 #define KSM_USER_HIDE_LIVE 0
@@ -233,6 +235,18 @@ struct kasumi_spoof_kstat {
  * rule_id == 0 in the reply marks the end. Paths include a terminating NUL,
  * excluded from path_len. UPSERT accepts KSM_RULE_BYPASS_POLICY in flags; QUERY returns stored
  * flags. Other input commands require flags == 0. Reserved fields must be zero. */
+/*
+ * Process camouflage rule. target_uid == -1 matches every non-root process;
+ * an empty original_comm matches any comm. An empty masked_comm makes the
+ * kernel substitute its default worker-style name.
+ */
+struct kasumi_camo_rule {
+    __s32 target_uid;
+    __u32 flags;
+    char original_comm[16];
+    char masked_comm[16];
+};
+
 struct kasumi_user_hide_arg {
     __u32 size;
     __u32 flags;
@@ -403,6 +417,9 @@ struct kasumi_conflict_ack_arg {
 #define KSM_IOC_SET_POLICY_OWNER KSM_IOC_SET_POLICY
 #define KSM_IOC_SET_POLICY_UIDS _IOWR(KSM_IOC_MAGIC, 31, struct kasumi_policy_uid_list_arg)
 #define KSM_IOC_CLEAR_POLICY_UIDS _IOWR(KSM_IOC_MAGIC, 32, struct kasumi_policy_uid_list_arg)
+/* Commands 37-38: process camouflage rules. */
+#define KSM_IOC_SET_CAMO_RULE _IOW(KSM_IOC_MAGIC, 38, struct kasumi_camo_rule)
+#define KSM_IOC_DEL_CAMO_RULE _IOW(KSM_IOC_MAGIC, 39, struct kasumi_camo_rule)
 #define KSM_IOC_GET_POLICY _IOWR(KSM_IOC_MAGIC, 33, struct kasumi_policy_state_arg)
 #define KSM_IOC_GET_POLICY_UIDS _IOWR(KSM_IOC_MAGIC, 34, struct kasumi_policy_uid_list_arg)
 #define KSM_IOC_REPLACE_POLICY _IOWR(KSM_IOC_MAGIC, 35, struct kasumi_policy_replace_arg)
