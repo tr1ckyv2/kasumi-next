@@ -28,6 +28,41 @@
 #include "kasumi_store.h"
 #include "kasumi_statx_hook.h"
 
+/*
+ * Kretprobe register access. kasumi_vfs_hooks.c defines these privately for
+ * five architectures; the header does not publish them, so mirror the same
+ * forms here instead of reaching across translation units.
+ */
+#ifndef KASUMI_REG0
+#if defined(__aarch64__)
+#define KASUMI_REG0(regs) ((regs)->regs[0])
+#define KASUMI_REG1(regs) ((regs)->regs[1])
+#define KASUMI_REG2(regs) ((regs)->regs[2])
+#define KASUMI_REG3(regs) ((regs)->regs[3])
+#define KASUMI_REG4(regs) ((regs)->regs[4])
+#elif defined(__x86_64__)
+#define KASUMI_REG0(regs) ((regs)->di)
+#define KASUMI_REG1(regs) ((regs)->si)
+#define KASUMI_REG2(regs) ((regs)->dx)
+#define KASUMI_REG3(regs) ((regs)->cx)
+#define KASUMI_REG4(regs) ((regs)->r8)
+#elif defined(__arm__)
+#define KASUMI_REG0(regs) ((regs)->uregs[0])
+#define KASUMI_REG1(regs) ((regs)->uregs[1])
+#define KASUMI_REG2(regs) ((regs)->uregs[2])
+#define KASUMI_REG3(regs) ((regs)->uregs[3])
+#define KASUMI_REG4(regs) ((regs)->uregs[4])
+#else
+#define KASUMI_REG0(regs) (0)
+#define KASUMI_REG1(regs) (0)
+#define KASUMI_REG2(regs) (0)
+#define KASUMI_REG3(regs) (0)
+#define KASUMI_REG4(regs) (0)
+#endif
+#endif
+
+
+
 #ifndef STATX_ATTR_MOUNT_ROOT
 #define STATX_ATTR_MOUNT_ROOT 0x00008000U
 #endif
@@ -71,7 +106,18 @@ static bool kasumi_statx_path_is_managed(int dfd, const char __user *filename)
 		return false;
 
 	{
-		bool managed = kasumi_path_has_rule(&path);
+		char visible[KSM_MAX_LEN_PATHNAME];
+		bool managed = false;
+
+		/*
+		 * A managed path has a visible form that differs from the source
+		 * path. kasumi_rule_get_visible_path() owns the rule lookup and
+		 * returns false when no rule decides this path.
+		 */
+		if (kasumi_rule_get_visible_path(&path, visible, sizeof(visible))
+		    && strcmp(visible, kbuf) != 0)
+			managed = true;
+
 		path_put(&path);
 		return managed;
 	}
