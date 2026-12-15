@@ -17,10 +17,10 @@ ZeroMount, integrated into kasumi-next.
 ## Feature Flags (UAPI)
 
 ```c
-KSM_FEATURE_PROPERTY_SPOOF (1U << 17)
-KSM_FEATURE_UNAME_SPOOF    (1U << 18)
-KSM_FEATURE_CMDLINE_SPOOF  (1U << 19)
-KSM_FEATURE_PROCESS_CAMO   (1U << 20)
+KSM_FEATURE_PROCESS_CAMO   (1U << 17)
+KSM_FEATURE_PROPERTY_SPOOF (1U << 18)
+KSM_FEATURE_UNAME_SPOOF    (1U << 19)
+KSM_FEATURE_CMDLINE_SPOOF  (1U << 20)
 KSM_FEATURE_WHITEOUT       (1U << 21)
 KSM_FEATURE_STATX_OVERRIDE (1U << 22)
 KSM_FEATURE_DPATH_CLEAN    (1U << 23)
@@ -30,23 +30,23 @@ KSM_FEATURE_DPATH_CLEAN    (1U << 23)
 
 | IOCTL | Nr | Description |
 |-------|----|-------------|
-| `KSM_IOC_SET_CAMO_RULE` | 60 | Add process camouflage rule |
-| `KSM_IOC_DEL_CAMO_RULE` | 61 | Delete process camouflage rule |
-| `KSM_IOC_SET_PROPERTY_RULE` | 63 | Add property spoof rule |
-| `KSM_IOC_DEL_PROPERTY_RULE` | 64 | Delete property spoof rule |
-| `KSM_IOC_SET_UNAME` | 65 | Set uname override |
-| `KSM_IOC_SET_CMDLINE` | 66 | Set /proc/cmdline override |
-| `KSM_IOC_ADD_WHITEOUT` | 67 | Add whiteout path |
-| `KSM_IOC_DEL_WHITEOUT` | 68 | Delete whiteout path |
-| `KSM_IOC_SET_STATX_POLICY` | 69 | statx bit clear mask |
+| `KSM_IOC_SET_CAMO_RULE` | 38 | Add process camouflage rule |
+| `KSM_IOC_DEL_CAMO_RULE` | 39 | Delete process camouflage rule |
+| `KSM_IOC_SET_UNAME` | 55 | Set uname override |
+| `KSM_IOC_SET_CMDLINE` | 56 | Set /proc/cmdline override |
+| `KSM_IOC_SET_PROPERTY_RULE` | 57 | Add property spoof rule |
+| `KSM_IOC_DEL_PROPERTY_RULE` | 58 | Delete property spoof rule |
+| `KSM_IOC_ADD_WHITEOUT` | 59 | Add whiteout path |
+| `KSM_IOC_DEL_WHITEOUT` | 60 | Delete whiteout path |
+| `KSM_IOC_SET_STATX_POLICY` | 61 | statx bit clear mask |
 
 ## UAPI structs (append to src/include/kasumi_uapi.h before #endif)
 
 ```c
-#define KSM_FEATURE_PROPERTY_SPOOF (1U << 17)
-#define KSM_FEATURE_UNAME_SPOOF    (1U << 18)
-#define KSM_FEATURE_CMDLINE_SPOOF  (1U << 19)
-#define KSM_FEATURE_PROCESS_CAMO   (1U << 20)
+#define KSM_FEATURE_PROCESS_CAMO   (1U << 17)
+#define KSM_FEATURE_PROPERTY_SPOOF (1U << 18)
+#define KSM_FEATURE_UNAME_SPOOF    (1U << 19)
+#define KSM_FEATURE_CMDLINE_SPOOF  (1U << 20)
 #define KSM_FEATURE_WHITEOUT       (1U << 21)
 #define KSM_FEATURE_STATX_OVERRIDE (1U << 22)
 #define KSM_FEATURE_DPATH_CLEAN    (1U << 23)
@@ -105,15 +105,15 @@ struct kasumi_cmdline_override {
 
 #define KSM_CONFLICT_OVERLAPPING_RULE 4
 
-#define KSM_IOC_SET_CAMO_RULE     _IOW(KSM_IOC_MAGIC, 60, struct kasumi_camo_rule)
-#define KSM_IOC_DEL_CAMO_RULE     _IOW(KSM_IOC_MAGIC, 61, struct kasumi_camo_rule)
-#define KSM_IOC_SET_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 63, struct kasumi_property_rule)
-#define KSM_IOC_DEL_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 64, struct kasumi_property_rule)
-#define KSM_IOC_SET_UNAME         _IOW(KSM_IOC_MAGIC, 65, struct kasumi_uname_override)
-#define KSM_IOC_SET_CMDLINE       _IOW(KSM_IOC_MAGIC, 66, struct kasumi_cmdline_override)
-#define KSM_IOC_ADD_WHITEOUT      _IOW(KSM_IOC_MAGIC, 67, struct kasumi_syscall_arg)
-#define KSM_IOC_DEL_WHITEOUT      _IOW(KSM_IOC_MAGIC, 68, struct kasumi_syscall_arg)
-#define KSM_IOC_SET_STATX_POLICY  _IOW(KSM_IOC_MAGIC, 69, __u32)
+#define KSM_IOC_SET_CAMO_RULE     _IOW(KSM_IOC_MAGIC, 38, struct kasumi_camo_rule)
+#define KSM_IOC_DEL_CAMO_RULE     _IOW(KSM_IOC_MAGIC, 39, struct kasumi_camo_rule)
+#define KSM_IOC_SET_UNAME         _IOW(KSM_IOC_MAGIC, 55, struct kasumi_uname_override)
+#define KSM_IOC_SET_CMDLINE       _IOW(KSM_IOC_MAGIC, 56, struct kasumi_cmdline_override)
+#define KSM_IOC_SET_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 57, struct kasumi_property_rule)
+#define KSM_IOC_DEL_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 58, struct kasumi_property_rule)
+#define KSM_IOC_ADD_WHITEOUT      _IOW(KSM_IOC_MAGIC, 59, struct kasumi_syscall_arg)
+#define KSM_IOC_DEL_WHITEOUT      _IOW(KSM_IOC_MAGIC, 60, struct kasumi_syscall_arg)
+#define KSM_IOC_SET_STATX_POLICY  _IOW(KSM_IOC_MAGIC, 61, __u32)
 ```
 
 ## Makefile
