@@ -286,7 +286,10 @@ static int kasumi_camo_krp_get_task_comm_ret(struct kretprobe_instance *ri,
 	return 0;
 }
 
-static struct kretprobe kasumi_camo_krp_gtc;
+static struct kretprobe kasumi_camo_krp_gtc = {
+	.handler = kasumi_camo_krp_get_task_comm_ret,
+	.maxactive = 64,
+};
 static bool kasumi_camo_gtc_registered;
 
 /* ======================================================================
@@ -369,11 +372,33 @@ int kasumi_camo_del_rule(struct kasumi_camo_rule *arg)
 
 int kasumi_process_camo_init(void)
 {
+	unsigned long addr;
+	int ret;
+
 	hash_init(kasumi_camo_table);
 	kasumi_camo_count = 0;
 
 	/* Enable self-hiding by default */
 	WRITE_ONCE(kasumi_camo_enabled, true);
+
+	/*
+	 * get_task_comm may be a static inline on some kernels, in which case no
+	 * symbol resolves and the probe is skipped. The seq_file and status
+	 * filters keep working either way, so a miss is not fatal.
+	 */
+	addr = kasumi_lookup_name_quiet("get_task_comm");
+	if (addr) {
+		kasumi_camo_krp_gtc.kp.addr = (kprobe_opcode_t *)addr;
+		ret = register_kretprobe(&kasumi_camo_krp_gtc);
+		if (!ret) {
+			kasumi_camo_gtc_registered = true;
+			pr_info("Kasumi: camo get_task_comm hook installed\n");
+		} else {
+			pr_warn("Kasumi: camo get_task_comm hook failed: %d\n", ret);
+		}
+	} else {
+		pr_info("Kasumi: get_task_comm not resolvable, camo probe skipped\n");
+	}
 
 	pr_info("Kasumi: process camouflage initialized (self-hide=on)\n");
 	return 0;
@@ -386,6 +411,11 @@ void kasumi_process_camo_exit(void)
 	int bkt;
 
 	WRITE_ONCE(kasumi_camo_enabled, false);
+
+	if (kasumi_camo_gtc_registered) {
+		unregister_kretprobe(&kasumi_camo_krp_gtc);
+		kasumi_camo_gtc_registered = false;
+	}
 
 	spin_lock(&kasumi_camo_lock);
 	hash_for_each_safe(kasumi_camo_table, bkt, tmp, entry, node) {
