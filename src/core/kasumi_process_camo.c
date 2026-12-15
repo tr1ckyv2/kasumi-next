@@ -56,13 +56,13 @@
 
 #ifndef KASUMI_REG1
 #if defined(__aarch64__)
-#define KASUMI_REG0(regs) ((regs)->regs[1])
+#define KASUMI_REG1(regs) ((regs)->regs[1])
 #elif defined(__x86_64__)
-#define KASUMI_REG0(regs) ((regs)->si)
+#define KASUMI_REG1(regs) ((regs)->si)
 #elif defined(__i386__)
-#define KASUMI_REG0(regs) ((regs)->dx)
+#define KASUMI_REG1(regs) ((regs)->dx)
 #elif defined(__arm__)
-#define KASUMI_REG0(regs) ((regs)->uregs[1])
+#define KASUMI_REG1(regs) ((regs)->uregs[1])
 #else
 #define KASUMI_REG0(regs) (0)
 #endif
