@@ -42,6 +42,12 @@
 #include "kasumi_fop_override.h"
 #include "kasumi_fake_mountinfo.h"
 #include "kasumi_fake_selinuxfs_access.h"
+#include "kasumi_dpath_clean.h"
+#include "kasumi_whiteout.h"
+#include "kasumi_process_camo.h"
+#include "kasumi_property_spoof.h"
+#include "kasumi_statx_hook.h"
+#include "kasumi_conflict_resolver.h"
 
 #ifndef KASUMI_VERSION
 #define KASUMI_VERSION "0.1.0-dev"
@@ -417,6 +423,20 @@ int kasumi_bootstrap_init(void)
 	ret = kasumi_live_rules_init();
 	if (ret)
 		pr_warn("kasumi: live rule updates unavailable: %d\n", ret);
+
+	/*
+	 * Hiding and evasion subsystems. Each one owns its own rule table and
+	 * its own probes; they are independent of the VFS path layer above, so
+	 * a failure here disables that subsystem only.
+	 */
+	(void)kasumi_dpath_clean_init();
+	(void)kasumi_whiteout_init();
+	(void)kasumi_process_camo_init();
+	(void)kasumi_property_spoof_init();
+	if (kasumi_statx_hook_init())
+		pr_warn("kasumi: statx override unavailable\n");
+	(void)kasumi_conflict_resolver_init();
+
 	if (kasumi_bootstrap_quiesce_supported()) {
 		__module_get(THIS_MODULE);
 		WRITE_ONCE(kasumi_unload_pin_held, true);
@@ -501,6 +521,15 @@ void kasumi_bootstrap_exit(void)
 	kasumi_io_notify_exit();
 	kasumi_vnode_handle_exit();
 	kasumi_vnode_fops_exit();
+
+	/* Reverse of the hiding/evasion init order. */
+	kasumi_conflict_resolver_exit();
+	kasumi_statx_hook_exit();
+	kasumi_property_spoof_exit();
+	kasumi_process_camo_exit();
+	kasumi_whiteout_exit();
+	kasumi_dpath_clean_exit();
+
 	if (kasumi_filldir_cache)
 		kmem_cache_destroy(kasumi_filldir_cache);
 	kasumi_module_guard_release();
