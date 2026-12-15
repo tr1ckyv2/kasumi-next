@@ -287,11 +287,23 @@ static int kasumi_query_resolve(void)
 	if (!kasumi_query_lock)
 		kasumi_query_lock = kasumi_query_lock_mm;
 #endif
-	return kasumi_seq_query_original && kasumi_query_name &&
-		       (kasumi_query_build_id || kasumi_query_build_id_vma) &&
-		       kasumi_query_match && kasumi_query_unlock
-		   ? 0
-		   : -ENOENT;
+	/*
+	 * This kernel may expose only part of the procmap query surface. When it
+	 * omits the VMA matching or teardown helpers, maps projection is not
+	 * available here, but that is a property of the kernel rather than a
+	 * failure to start: report unsupported and let the caller skip it.
+	 */
+	if (!kasumi_seq_query_original || !kasumi_query_name)
+		return -ENOENT;
+	if (!kasumi_query_match || !kasumi_query_unlock) {
+		pr_warn("kasumi: kernel exposes no query_matching_vma/query_vma_teardown; maps projection unavailable on this kernel\n");
+		return -EOPNOTSUPP;
+	}
+	if (!kasumi_query_build_id && !kasumi_query_build_id_vma) {
+		pr_warn("kasumi: no build-id parser; maps projection unavailable on this kernel\n");
+		return -EOPNOTSUPP;
+	}
+	return 0;
 }
 #endif
 
