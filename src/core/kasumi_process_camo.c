@@ -64,7 +64,21 @@
 #elif defined(__arm__)
 #define KASUMI_REG1(regs) ((regs)->uregs[1])
 #else
-#define KASUMI_REG0(regs) (0)
+#define KASUMI_REG1(regs) (0)
+#endif
+#endif
+
+#ifndef KASUMI_REG2
+#if defined(__aarch64__)
+#define KASUMI_REG2(regs) ((regs)->regs[2])
+#elif defined(__x86_64__)
+#define KASUMI_REG2(regs) ((regs)->dx)
+#elif defined(__i386__)
+#define KASUMI_REG2(regs) ((regs)->ax)
+#elif defined(__arm__)
+#define KASUMI_REG2(regs) ((regs)->uregs[2])
+#else
+#define KASUMI_REG2(regs) (0)
 #endif
 #endif
 
@@ -135,13 +149,16 @@ const char *kasumi_camo_get_masked_comm(struct task_struct *task)
 	uid_t uid;
 	char comm[TASK_COMM_LEN];
 
-	if (!READ_ONCE(kasumi_camo_enabled))
+	if (!kasumi_feature_active(KSM_FEATURE_PROCESS_CAMO) ||
+	    !READ_ONCE(kasumi_camo_enabled))
 		return NULL;
 
 	if (!task)
 		return NULL;
 
-	get_task_comm(comm, task);
+	/* Read task->comm directly: get_task_comm() would re-enter our own
+	 * __get_task_comm kretprobe and replace the lookup key with the mask. */
+	strscpy(comm, task->comm, TASK_COMM_LEN);
 	cred = get_task_cred(task);
 	if (!cred)
 		return NULL;
@@ -167,7 +184,8 @@ bool kasumi_camo_is_self_process(const char *comm)
 {
 	int i;
 
-	if (!READ_ONCE(kasumi_camo_enabled))
+	if (!kasumi_feature_active(KSM_FEATURE_PROCESS_CAMO) ||
+	    !READ_ONCE(kasumi_camo_enabled))
 		return false;
 
 	for (i = 0; kasumi_camo_self_names[i]; i++) {
@@ -192,7 +210,8 @@ int kasumi_camo_filter_comm(struct task_struct *task,
 	const char *masked;
 	const char *self_mask = KSM_CAMO_DEFAULT_COMM;
 
-	if (!task || !buf || buflen < 2)
+	if (!kasumi_feature_active(KSM_FEATURE_PROCESS_CAMO) ||
+	    !task || !buf || buflen < 2)
 		return 0;
 
 	/* Check explicit rules first */
@@ -255,39 +274,68 @@ int kasumi_camo_filter_status_name(struct task_struct *task,
  * overwrite the comm buffer when policy allows.
  * ====================================================================== */
 
+static bool kasumi_camo_gtc_legacy;
+
+struct kasumi_camo_krp_data {
+	struct task_struct *task;
+};
+
+static int kasumi_camo_krp_get_task_comm_entry(struct kretprobe_instance *ri,
+					       struct pt_regs *regs)
+{
+	struct kasumi_camo_krp_data *data = (void *)ri->data;
+	struct task_struct *task;
+
+	/*
+	 * Save the entry-time task argument. Kretprobe return handlers see
+	 * return-time registers, where the original argument registers are
+	 * already clobbered by the probed function.
+	 *
+	 * __get_task_comm(buf, len, task) takes the task in arg 2. Older
+	 * kernels may expose an out-of-line get_task_comm(buf, task) with
+	 * the task in arg 1; keep that fallback separate.
+	 */
+	task = kasumi_camo_gtc_legacy ?
+		(struct task_struct *)KASUMI_REG1(regs) :
+		(struct task_struct *)KASUMI_REG2(regs);
+	data->task = NULL;
+	if (!IS_ERR_OR_NULL(task)) {
+		get_task_struct(task);
+		data->task = task;
+	}
+	return 0;
+}
+
 static int kasumi_camo_krp_get_task_comm_ret(struct kretprobe_instance *ri,
 					     struct pt_regs *regs)
 {
+	struct kasumi_camo_krp_data *data = (void *)ri->data;
+	struct task_struct *task = data->task;
 	char *buf;
-	struct task_struct *task;
 	const char *masked;
 
-	(void)ri;
-
-	buf = (char *)regs_return_value(regs);
-	if (IS_ERR_OR_NULL(buf))
-		return 0;
-
-	task = (struct task_struct *)KASUMI_REG0(regs);
 	if (!task)
 		return 0;
 
+	buf = (char *)regs_return_value(regs);
+	if (IS_ERR_OR_NULL(buf))
+		goto out;
+
 	masked = kasumi_camo_get_masked_comm(task);
-	if (masked) {
+	if (masked)
 		strscpy(buf, masked, TASK_COMM_LEN);
-		return 0;
-	}
-
-	if (kasumi_camo_is_self_process(task->comm)) {
+	else if (kasumi_camo_is_self_process(task->comm))
 		strscpy(buf, KSM_CAMO_DEFAULT_COMM, TASK_COMM_LEN);
-		return 0;
-	}
 
+out:
+	put_task_struct(task);
 	return 0;
 }
 
 static struct kretprobe kasumi_camo_krp_gtc = {
+	.entry_handler = kasumi_camo_krp_get_task_comm_entry,
 	.handler = kasumi_camo_krp_get_task_comm_ret,
+	.data_size = sizeof(struct kasumi_camo_krp_data),
 	.maxactive = 64,
 };
 static bool kasumi_camo_gtc_registered;
@@ -382,22 +430,27 @@ int kasumi_process_camo_init(void)
 	WRITE_ONCE(kasumi_camo_enabled, true);
 
 	/*
-	 * get_task_comm may be a static inline on some kernels, in which case no
-	 * symbol resolves and the probe is skipped. The seq_file and status
-	 * filters keep working either way, so a miss is not fatal.
+	 * Modern kernels export __get_task_comm(buf, len, task); get_task_comm
+	 * is a macro wrapper and has no callable symbol. Keep the old symbol
+	 * as a fallback for kernels that still have it out of line.
 	 */
-	addr = kasumi_lookup_name_quiet("get_task_comm");
+	addr = kasumi_lookup_name_quiet("__get_task_comm");
+	if (!addr) {
+		addr = kasumi_lookup_name_quiet("get_task_comm");
+		kasumi_camo_gtc_legacy = addr != 0;
+	}
 	if (addr) {
 		kasumi_camo_krp_gtc.kp.addr = (kprobe_opcode_t *)addr;
 		ret = register_kretprobe(&kasumi_camo_krp_gtc);
 		if (!ret) {
 			kasumi_camo_gtc_registered = true;
-			pr_info("Kasumi: camo get_task_comm hook installed\n");
+			pr_info("Kasumi: camo %s hook installed\n",
+				kasumi_camo_gtc_legacy ? "get_task_comm" : "__get_task_comm");
 		} else {
 			pr_warn("Kasumi: camo get_task_comm hook failed: %d\n", ret);
 		}
 	} else {
-		pr_info("Kasumi: get_task_comm not resolvable, camo probe skipped\n");
+		pr_info("Kasumi: __get_task_comm not resolvable, camo probe skipped\n");
 	}
 
 	pr_info("Kasumi: process camouflage initialized (self-hide=on)\n");

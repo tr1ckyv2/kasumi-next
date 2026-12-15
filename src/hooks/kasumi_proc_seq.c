@@ -27,6 +27,7 @@
 #include "kasumi_mount_stat.h"
 #include "kasumi_mount_view.h"
 #include "kasumi_path_policy.h"
+#include "kasumi_process_camo.h"
 #include "kasumi_proc_seq.h"
 #include "kasumi_runtime.h"
 
@@ -37,6 +38,7 @@ enum kasumi_seq_kind {
 	KASUMI_SEQ_MOUNTS,
 	KASUMI_SEQ_MOUNTSTATS,
 	KASUMI_SEQ_FDINFO,
+	KASUMI_SEQ_COMM,
 };
 
 struct kasumi_seq_state {
@@ -105,6 +107,7 @@ static int (*kasumi_single_release_original)(struct inode *, struct file *);
 static __poll_t (*kasumi_mounts_poll_original)(struct file *, poll_table *);
 static int (*kasumi_maps_show_original)(struct seq_file *, void *);
 static int (*kasumi_smaps_show_original)(struct seq_file *, void *);
+static int (*kasumi_comm_show_original)(struct seq_file *, void *);
 static void (*kasumi_seq_tasks_barrier)(void);
 static const struct seq_operations *kasumi_mounts_operations;
 static const struct file_operations *kasumi_fdinfo_operations;
@@ -218,6 +221,9 @@ static enum kasumi_seq_kind kasumi_seq_selected(struct file *file, bool *attache
 		   (operations->show == kasumi_maps_show_original ||
 		    operations->show == kasumi_smaps_show_original)) {
 		kind = KASUMI_SEQ_MAPS;
+	} else if (kasumi_comm_show_original && operations &&
+		   operations->show == kasumi_comm_show_original) {
+		kind = KASUMI_SEQ_COMM;
 	} else if (READ_ONCE(kasumi_seq_mount_ready) &&
 		   operations == kasumi_mounts_operations && seq->private) {
 		struct proc_mounts *mounts = seq->private;
@@ -408,6 +414,20 @@ static KASUMI_NOCFI int kasumi_seq_show(struct seq_file *seq, void *item)
 	}
 	if (state->kind == KASUMI_SEQ_FDINFO && state->fdinfo_projection)
 		return kasumi_seq_fdinfo(state, seq);
+	if (state->kind == KASUMI_SEQ_COMM) {
+		struct task_struct *task = get_proc_task(seq->private);
+		char comm[TASK_COMM_LEN];
+
+		if (!task)
+			return -ESRCH;
+		if (kasumi_camo_filter_comm(task, comm, sizeof(comm))) {
+			seq_puts(seq, comm);
+			seq_putc(seq, '\n');
+			put_task_struct(task);
+			return 0;
+		}
+		put_task_struct(task);
+	}
 	ret = state->original->show(seq, item);
 	if (ret || seq_has_overflowed(seq))
 		return ret;
@@ -830,6 +850,10 @@ static int kasumi_seq_pre(struct kprobe *probe, struct pt_regs *regs)
 			if (!kasumi_config_enabled() ||
 			    kasumi_policy_current_scope() == KASUMI_POLICY_SCOPE_NONE)
 				return 0;
+		} else if (kind == KASUMI_SEQ_COMM) {
+			if (!kasumi_config_enabled() ||
+			    !(kasumi_config_features() & KSM_FEATURE_PROCESS_CAMO))
+				return 0;
 		} else if (!kasumi_mount_projection_active() &&
 			   !(kind == KASUMI_SEQ_MOUNTINFO && kasumi_mount_groups_active())) {
 			return 0;
@@ -990,6 +1014,8 @@ int kasumi_proc_seq_init(void)
 		(void *)kasumi_lookup_callable_quiet("show_map");
 	kasumi_smaps_show_original =
 		(void *)kasumi_lookup_callable_quiet("show_smap");
+	kasumi_comm_show_original =
+		(void *)kasumi_lookup_callable_quiet("comm_show");
 	kasumi_seq_tasks_barrier =
 		(void *)kasumi_lookup_callable_quiet("synchronize_rcu_tasks");
 	kasumi_mounts_operations =
