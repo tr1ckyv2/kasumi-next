@@ -200,6 +200,54 @@ Run against a prepared kernel tree after `modules_prepare`:
 make -C /path/to/kernel ARCH=arm64 M=$(pwd)/src modules
 ```
 
+### Built-in build for non-GKI kernels (Sakura.MTX 5.4)
+
+This branch adds an in-tree built-in build for the OnePlus 9 Pro
+(`Sakura.MTX-OP9-Pro`, Linux 5.4). The core builds into the kernel image as
+`CONFIG_KASUMI_NEXT=y`; no `.ko` is loaded or signed.
+
+From this repository, run:
+
+```bash
+scripts/integrate-kernel-tree.sh --kernel /path/to/Sakura.MTX-OP9-Pro
+```
+
+The script copies `src/` to `drivers/kasumi`, adds the Kconfig source to
+`drivers/Kconfig`, appends the Kbuild line to `drivers/Makefile`, and adds
+the required configs to `arch/arm64/configs/sakura_defconfig`:
+
+- `CONFIG_MODULES=y` (Linux 5.4 `KPROBES` depends on it)
+- `CONFIG_KPROBES=y`
+- `CONFIG_KALLSYMS=y`
+- `CONFIG_KALLSYMS_ALL=y`
+- `CONFIG_KASUMI_NEXT=y`
+
+Then build the kernel with the Sakura.MTX toolchain:
+
+```bash
+make ARCH=arm64 LLVM=1 O=../SAKURA_OUT sakura_defconfig
+make ARCH=arm64 LLVM=1 O=../SAKURA_OUT olddefconfig
+make ARCH=arm64 LLVM=1 O=../SAKURA_OUT -j$(nproc) Image
+```
+
+Replace the `make` flags with the tree's normal build flags if needed.
+Re-run the script after updating Kasumi Next. To remove the integration, revert
+`drivers/Kconfig`, `drivers/Makefile`, `arch/arm64/configs/sakura_defconfig`
+and delete `drivers/kasumi`.
+
+After boot, check `dmesg | grep -i kasumi` for `Kasumi Next: === INIT START`.
+The built-in core still needs KernelSU or APatch in the kernel for root access;
+this tree already carries `drivers/staging/ksu-next`.
+
+Verified on the Sakura.MTX 5.4.305 source: the in-tree built-in objects compile
+(`drivers/kasumi/built-in.a`). Full `Image` link, boot, hardware behavior and
+KernelSU interaction are not yet tested. No-LKM packaging in Kagami is not part
+of this branch yet.
+
+See [docs/oneplus9pro-5.4-builtin.md](./docs/oneplus9pro-5.4-builtin.md) for
+porting notes (`fops->iterate`, `cancel_work`, fsnotify API differences) and
+the exact 5.4 changes.
+
 ## Load and Module Parameters
 
 ```sh
