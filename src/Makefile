@@ -37,11 +37,7 @@ kasumi_lkm-objs := \
 	control/kasumi_ioctl.o \
 	control/kasumi_transaction.o \
 	control/kasumi_conflict.o \
-	core/kasumi_conflict_resolver.o \
 	core/kasumi_dpath_clean.o \
-	core/kasumi_process_camo.o \
-	core/kasumi_property_spoof.o \
-	core/kasumi_whiteout.o \
 	core/kasumi_module_guard.o \
 	core/kasumi_config_guard.o \
 	policy/kasumi_path_policy.o \
@@ -51,7 +47,6 @@ kasumi_lkm-objs := \
 	hooks/kasumi_proc_seq.o \
 	hooks/kasumi_vfs_hooks.o \
 	hooks/kasumi_ftrace_hooks.o \
-	hooks/kasumi_statx_hook.o \
 	features/kasumi_iop_override.o \
 	features/kasumi_maps_rules.o \
 	features/kasumi_exec_view.o \
