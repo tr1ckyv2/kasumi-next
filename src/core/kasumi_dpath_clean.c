@@ -30,6 +30,26 @@
 
 static bool kasumi_dpath_clean_enabled;
 
+/*
+ * Resolves the visible form of a kasumi-managed source path.
+ * kasumi_rule_get_visible_path() owns rule lookup, generation checks and
+ * path composition; this helper only supplies the scratch buffer.
+ * Returns true when the caller's buffer now holds a usable absolute path.
+ */
+static bool kasumi_dpath_resolve(const struct path *source,
+				 char *buf, size_t buflen)
+{
+	if (!source || !buf || buflen < 2)
+		return false;
+
+	buf[0] = '\0';
+	if (!kasumi_rule_get_visible_path(source, buf, buflen))
+		return false;
+
+	/* A visible path is always absolute; anything else is not usable. */
+	return buf[0] == '/';
+}
+
 /* ======================================================================
  * Path rewrite core
  * ====================================================================== */
@@ -37,34 +57,13 @@ static bool kasumi_dpath_clean_enabled;
 int kasumi_dpath_rewrite_visible(const struct path *path,
 				 char *buf, size_t buflen)
 {
-	struct kasumi_live_rule *rule;
-	const char *visible;
-
 	if (!READ_ONCE(kasumi_dpath_clean_enabled) || !path || !buf)
 		return 0;
 
-	/*
-	 * Check if this path's dentry/mount has a kasumi rule.
-	 * kasumi_find_rule_by_source_path checks the live rule store.
-	 */
-	rule = kasumi_find_rule_by_source_path(path);
-	if (!rule)
+	if (!kasumi_dpath_resolve(path, buf, buflen))
 		return 0;
 
-	/* Get the visible path string from the rule. */
-	visible = kasumi_rule_get_visible_path(rule);
-	if (!visible || visible[0] != '/')
-		return 0;
-
-	/* Overwrite the buffer with the visible path. */
-	{
-		size_t vlen = strlen(visible);
-		if (vlen >= buflen)
-			return 0;
-		memcpy(buf + buflen - vlen - 1, visible, vlen);
-		buf[buflen - 1] = '\0';
-		return 1;
-	}
+	return 1;
 }
 
 /* ======================================================================
@@ -74,13 +73,10 @@ int kasumi_dpath_rewrite_visible(const struct path *path,
 int kasumi_dpath_filter_fd_readlink(struct file *file,
 				    char *buf, size_t buflen)
 {
-	const struct path *path;
-
 	if (!READ_ONCE(kasumi_dpath_clean_enabled) || !file)
 		return 0;
 
-	path = &file->f_path;
-	return kasumi_dpath_rewrite_visible(path, buf, buflen);
+	return kasumi_dpath_rewrite_visible(&file->f_path, buf, buflen);
 }
 
 /* ======================================================================
@@ -91,62 +87,68 @@ int kasumi_dpath_filter_maps_pathname(const struct file *file,
 				      const char *original_path,
 				      char *out_buf, size_t out_buflen)
 {
-	struct kasumi_live_rule *rule;
-	const char *visible;
+	char visible[KSM_MAX_LEN_PATHNAME];
 
 	if (!READ_ONCE(kasumi_dpath_clean_enabled))
 		return 0;
 
-	if (!file || !original_path)
+	if (!file || !out_buf || out_buflen < 2)
 		return 0;
 
-	(rule = kasumi_find_rule_by_source_path(&file->f_path));
-	if (!rule)
+	if (!kasumi_dpath_resolve(&file->f_path, visible, sizeof(visible)))
 		return 0;
 
-	visible = kasumi_rule_get_visible_path(rule);
-	if (!visible)
-		return 0;
-
+	/* The original pathname is context only; the visible path wins. */
+	(void)original_path;
 	strscpy(out_buf, visible, out_buflen);
 	return 1;
 }
 
 /* ======================================================================
  * d_path() post-processing
+ *
+ * `buf` is the caller's scratch space; `dpath_result` points at the
+ * string d_path() already produced. d_path() returns a pointer into the
+ * end of its buffer, so the visible path must keep the same tail
+ * alignment: shorter results advance the start, longer ones must refuse
+ * to run past the beginning of the scratch buffer.
  * ====================================================================== */
 
 int kasumi_dpath_postprocess(const struct path *path,
 			     char *buf, char *dpath_result)
 {
-	struct kasumi_live_rule *rule;
-	const char *visible;
+	char visible[KSM_MAX_LEN_PATHNAME];
 	size_t vlen, olen;
 
-	if (!READ_ONCE(kasumi_dpath_clean_enabled) || !path || !buf)
+	if (!READ_ONCE(kasumi_dpath_clean_enabled) || !path)
 		return 0;
 
-	rule = kasumi_find_rule_by_source_path(path);
-	if (!rule)
+	if (!buf || !dpath_result)
 		return 0;
 
-	visible = kasumi_rule_get_visible_path(rule);
-	if (!visible)
+	if (!kasumi_dpath_resolve(path, visible, sizeof(visible)))
 		return 0;
 
 	olen = strlen(dpath_result);
 	vlen = strlen(visible);
 
-	if (vlen > olen) {
-		memmove(dpath_result - (vlen - olen), visible, vlen + 1);
-		return 1;
-	} else if (vlen < olen) {
-		memmove(dpath_result + (olen - vlen), visible, vlen + 1);
-		return 1;
-	} else {
+	if (vlen == olen) {
 		memcpy(dpath_result, visible, vlen + 1);
 		return 1;
 	}
+
+	if (vlen < olen) {
+		/* Same tail, earlier start: only move within the result. */
+		memmove(dpath_result + (olen - vlen), visible, vlen + 1);
+		return 1;
+	}
+
+	/* A longer visible path needs room before the current start. */
+	if ((size_t)(dpath_result - buf) < vlen - olen)
+		return 0;
+
+	memmove(dpath_result - (vlen - olen), visible, vlen + 1);
+	return 1;
 }
 
 /* ======================================================================
@@ -156,16 +158,13 @@ int kasumi_dpath_postprocess(const struct path *path,
 int kasumi_dpath_filter_map_files(struct vm_area_struct *vma,
 				  char *buf, size_t buflen)
 {
-	struct file *file;
-
 	if (!READ_ONCE(kasumi_dpath_clean_enabled))
 		return 0;
 
 	if (!vma || !vma->vm_file)
 		return 0;
 
-	file = vma->vm_file;
-	return kasumi_dpath_rewrite_visible(&file->f_path, buf, buflen);
+	return kasumi_dpath_rewrite_visible(&vma->vm_file->f_path, buf, buflen);
 }
 
 /* ======================================================================
