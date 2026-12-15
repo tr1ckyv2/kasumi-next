@@ -2,7 +2,7 @@
 /*
  * Kasumi Next - d_path & /proc/PID/fd Symlink Cleanup
  *
- * Ensures that /proc/<pid>/maps pathnames, /proc/<pid>/fd/*
+ * Ensures that /proc/<pid>/maps pathnames, /proc/<pid>/fd/\*
  * symlink targets, and d_path() output for kasumi-managed files
  * always show the visible path rather than the source path.
  *
