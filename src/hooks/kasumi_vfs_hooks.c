@@ -324,7 +324,7 @@ void kasumi_apply_kstat_spoof(struct inode *inode, struct kstat *stat)
 {
 	struct kasumi_spoof_kstat_entry *e = NULL;
 
-	if (!stat)
+	if (!stat || !kasumi_feature_active(KSM_FEATURE_KSTAT_SPOOF))
 		return;
 	if (kasumi_vfs_internal_current())
 		return;
@@ -878,7 +878,9 @@ KASUMI_NOCFI struct kasumi_filldir_wrapper *kasumi_iterate_prepare_wrapper(struc
 				/* Scan all merge entries (few) to match both
 				 * src and resolved_src; cache target dentries. */
 				hash_for_each_rcu(kasumi_merge_dirs, mbkt, me, node) {
-					if (!kasumi_rule_current_sees(
+					if (!kasumi_feature_active(
+						KSM_FEATURE_MERGE_DIR) ||
+					    !kasumi_rule_current_sees(
 						me->rule_flags))
 						continue;
 					if (strcmp(me->src, dp) == 0 ||

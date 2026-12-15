@@ -136,7 +136,8 @@ const char *kasumi_prop_get_spoofed(const char *name)
 {
 	struct kasumi_prop_entry *entry;
 
-	if (!READ_ONCE(kasumi_prop_enabled) || !name)
+	if (!kasumi_feature_active(KSM_FEATURE_PROPERTY_SPOOF) ||
+	    !READ_ONCE(kasumi_prop_enabled) || !name)
 		return NULL;
 
 	entry = kasumi_prop_find(name);
@@ -149,7 +150,8 @@ int kasumi_prop_get_prefix_match(const char *name, char *out,
 	struct kasumi_prop_entry *entry;
 	u32 hash;
 
-	if (!READ_ONCE(kasumi_prop_enabled) || !name || !out)
+	if (!kasumi_feature_active(KSM_FEATURE_PROPERTY_SPOOF) ||
+	    !READ_ONCE(kasumi_prop_enabled) || !name || !out)
 		return 0;
 
 	hash = kasumi_prop_hash_name(name);
@@ -179,7 +181,8 @@ int kasumi_uname_apply_override(struct new_utsname *name)
 	int modified = 0;
 	struct kasumi_uname_override cfg;
 
-	if (!READ_ONCE(kasumi_uname_enabled) || !name)
+	if (!kasumi_feature_active(KSM_FEATURE_UNAME_SPOOF) ||
+	    !READ_ONCE(kasumi_uname_enabled) || !name)
 		return 0;
 
 	spin_lock(&kasumi_uname_lock);
@@ -264,7 +267,8 @@ const char *kasumi_cmdline_get_override(size_t *len)
 {
 	const char *result;
 
-	if (!READ_ONCE(kasumi_cmdline_enabled))
+	if (!kasumi_feature_active(KSM_FEATURE_CMDLINE_SPOOF) ||
+	    !READ_ONCE(kasumi_cmdline_enabled))
 		return NULL;
 
 	result = READ_ONCE(kasumi_cmdline_value);

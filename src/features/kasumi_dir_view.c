@@ -303,7 +303,8 @@ static bool kasumi_dir_entry_hidden(const struct kasumi_dir_entry *entry,
 	return entry->hide &&
 	       (!entry->direct_rule ||
 		entry->hide_sequence >= entry->sequence) &&
-	       ((entry->hide_flags & KSM_RULE_BYPASS_POLICY)
+	       (((entry->hide_flags & KSM_RULE_BYPASS_POLICY) &&
+		 kasumi_feature_active(KSM_FEATURE_RULE_BYPASS))
 		    ? scope->hide_bypass
 		    : (entry->hide_storage_managed ? scope->hide_storage :
 						      scope->hide));
@@ -315,8 +316,9 @@ static bool kasumi_dir_entry_visible(const struct kasumi_dir_entry *entry,
 	return entry->always_visible ||
 	       (entry->redirect && !kasumi_dir_entry_hidden(entry, scope) &&
 		scope->active &&
-		(scope->view || entry->bypass_redirect ||
-		 (entry->rule_flags & KSM_RULE_BYPASS_POLICY)));
+		(scope->view || (kasumi_feature_active(KSM_FEATURE_RULE_BYPASS) &&
+				 (entry->bypass_redirect ||
+				  (entry->rule_flags & KSM_RULE_BYPASS_POLICY)))));
 }
 
 static struct kasumi_dir_entry *kasumi_dir_name(struct kasumi_dir_state *state,
@@ -600,7 +602,8 @@ static int KASUMI_NOCFI kasumi_dir_emit_injected(
 		ret = kasumi_dir_cookie_new(state, &cookie);
 		if (ret)
 			return ret;
-		if (!scope->view && entry->bypass_redirect) {
+		if (!scope->view && entry->bypass_redirect &&
+		    kasumi_feature_active(KSM_FEATURE_RULE_BYPASS)) {
 			ino = entry->bypass_ino;
 			type = entry->bypass_type;
 		}

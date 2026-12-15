@@ -223,7 +223,8 @@ bool kasumi_merge_child_visible(struct inode *parent, const char *dir,
 	if (visible == -ENOENT) {
 		hash_for_each_rcu(kasumi_merge_dirs, bkt, merge, node)
 		{
-			if (!kasumi_rule_visible(&merge->life, generation))
+			if (!kasumi_feature_active(KSM_FEATURE_MERGE_DIR) ||
+			    !kasumi_rule_visible(&merge->life, generation))
 				continue;
 			if (!merge->resolved_src ||
 			    strcmp(merge->resolved_src, dir) ||
@@ -417,7 +418,8 @@ KASUMI_NOCFI void kasumi_populate_injected_list(const char *dir_path, struct den
 	/* Scan all merge entries to match both src and resolved_src against
 	 * both path forms. */
 	hash_for_each_rcu(kasumi_merge_dirs, bkt, merge_entry, node) {
-		if (!kasumi_rule_visible(&merge_entry->life, generation))
+		if (!kasumi_feature_active(KSM_FEATURE_MERGE_DIR) ||
+		    !kasumi_rule_visible(&merge_entry->life, generation))
 			continue;
 		if (!kasumi_rule_current_sees(merge_entry->rule_flags))
 			continue;
@@ -597,7 +599,8 @@ static KASUMI_NOCFI int kasumi_add_path_entry(const char *src, const char *tgt,
 		kasumi_path_put(&source);
 		goto fail;
 	}
-	if (rule_flags & KSM_RULE_BYPASS_POLICY)
+	if ((rule_flags & KSM_RULE_BYPASS_POLICY) &&
+	    kasumi_feature_active(KSM_FEATURE_RULE_BYPASS))
 		flags |= KASUMI_VNODE_F_BYPASS;
 	if (kasumi_batch_dir())
 		ret = kasumi_dirhijack_batch_add(kasumi_batch_dir(), src,

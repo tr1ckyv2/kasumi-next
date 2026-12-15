@@ -445,7 +445,7 @@ void kasumi_conflict_prepare_add(const char *visible_path,
 	if (!pending)
 		return;
 	memset(pending, 0, sizeof(*pending));
-	if (!visible_path)
+	if (!kasumi_feature_active(KSM_FEATURE_SAFE_RULE_RETIRE) || !visible_path)
 		return;
 
 	strscpy(pending->visible_path, visible_path,
@@ -473,6 +473,10 @@ void kasumi_conflict_commit_add(struct kasumi_conflict_pending *pending)
 {
 	if (!pending || !pending->active)
 		return;
+	if (!kasumi_feature_active(KSM_FEATURE_SAFE_RULE_RETIRE)) {
+		pending->active = false;
+		return;
+	}
 	if (kasumi_shadow_record(pending->visible_path, &pending->old_rule,
 				 &pending->new_rule))
 		pr_warn("Kasumi: failed to save shadow for %s\n",
@@ -530,7 +534,8 @@ void kasumi_conflict_on_rule_removed_meta(const char *visible_path,
 	struct kasumi_shadow_rule *shadow, *copy;
 	u32 hash;
 
-	if (!visible_path || !removed)
+	if (!kasumi_feature_active(KSM_FEATURE_SAFE_RULE_RETIRE) ||
+	    !visible_path || !removed)
 		return;
 
 	hash = kasumi_shadow_hash(visible_path);
@@ -586,7 +591,7 @@ void kasumi_conflict_on_rule_removed(const char *visible_path)
 {
 	struct kasumi_rule_meta winner;
 
-	if (!visible_path)
+	if (!kasumi_feature_active(KSM_FEATURE_SAFE_RULE_RETIRE) || !visible_path)
 		return;
 
 	/* Without removal metadata, only restore when nothing owns the path

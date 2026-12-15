@@ -103,7 +103,8 @@ static bool notify_entry_hidden(const struct kasumi_dir_entry *entry,
 {
 	return entry->hide &&
 		(!entry->direct_rule || entry->hide_sequence >= entry->sequence) &&
-		((entry->hide_flags & KSM_RULE_BYPASS_POLICY) ? scope->hide_bypass :
+		(((entry->hide_flags & KSM_RULE_BYPASS_POLICY) &&
+		  kasumi_feature_active(KSM_FEATURE_RULE_BYPASS)) ? scope->hide_bypass :
 		 (entry->hide_storage_managed ? scope->hide_storage : scope->hide));
 }
 
@@ -112,8 +113,9 @@ static bool notify_entry_visible(const struct kasumi_dir_entry *entry,
 {
 	return entry->always_visible ||
 		(entry->redirect && !notify_entry_hidden(entry, scope) && scope->active &&
-		 (scope->view || entry->bypass_redirect ||
-		  (entry->rule_flags & KSM_RULE_BYPASS_POLICY)));
+		 (scope->view || (kasumi_feature_active(KSM_FEATURE_RULE_BYPASS) &&
+				  (entry->bypass_redirect ||
+				   (entry->rule_flags & KSM_RULE_BYPASS_POLICY)))));
 }
 
 static bool notify_prefer(bool direct, u64 sequence, bool candidate_direct,
@@ -348,11 +350,15 @@ static void notify_capture_rule(struct kasumi_rule_lifetime *life, void *data)
 	if (life->batch_store == KASUMI_BATCH_MERGE) {
 		struct kasumi_merge_entry *merge = container_of(life, struct kasumi_merge_entry, life);
 
+		if (!kasumi_feature_active(KSM_FEATURE_MERGE_DIR))
+			return;
 		if (capture->counting)
 			capture->root_supported |= notify_rule_supports_root(capture,
 				merge->src) || notify_rule_supports_root(capture, merge->resolved_src);
 		if (!merge->target_dentry || !snapshot->scope.active ||
-		    (!snapshot->scope.view && !(merge->rule_flags & KSM_RULE_BYPASS_POLICY)))
+		    (!snapshot->scope.view &&
+		     !((merge->rule_flags & KSM_RULE_BYPASS_POLICY) &&
+		       kasumi_feature_active(KSM_FEATURE_RULE_BYPASS))))
 			return;
 		if (capture->counting) {
 			if (capture->count == U32_MAX)

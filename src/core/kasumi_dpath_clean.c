@@ -30,6 +30,12 @@
 
 static bool kasumi_dpath_clean_enabled;
 
+static bool kasumi_dpath_clean_active(void)
+{
+	return READ_ONCE(kasumi_dpath_clean_enabled) &&
+	       kasumi_feature_active(KSM_FEATURE_DPATH_CLEAN);
+}
+
 /*
  * Resolves the visible form of a kasumi-managed source path.
  * kasumi_rule_get_visible_path() owns rule lookup, generation checks and
@@ -57,7 +63,7 @@ static bool kasumi_dpath_resolve(const struct path *source,
 int kasumi_dpath_rewrite_visible(const struct path *path,
 				 char *buf, size_t buflen)
 {
-	if (!READ_ONCE(kasumi_dpath_clean_enabled) || !path || !buf)
+	if (!kasumi_dpath_clean_active() || !path || !buf)
 		return 0;
 
 	if (!kasumi_dpath_resolve(path, buf, buflen))
@@ -73,7 +79,7 @@ int kasumi_dpath_rewrite_visible(const struct path *path,
 int kasumi_dpath_filter_fd_readlink(struct file *file,
 				    char *buf, size_t buflen)
 {
-	if (!READ_ONCE(kasumi_dpath_clean_enabled) || !file)
+	if (!kasumi_dpath_clean_active() || !file)
 		return 0;
 
 	return kasumi_dpath_rewrite_visible(&file->f_path, buf, buflen);
@@ -89,7 +95,7 @@ int kasumi_dpath_filter_maps_pathname(const struct file *file,
 {
 	char visible[KSM_MAX_LEN_PATHNAME];
 
-	if (!READ_ONCE(kasumi_dpath_clean_enabled))
+	if (!kasumi_dpath_clean_active())
 		return 0;
 
 	if (!file || !out_buf || out_buflen < 2)
@@ -120,7 +126,7 @@ int kasumi_dpath_postprocess(const struct path *path,
 	char visible[KSM_MAX_LEN_PATHNAME];
 	size_t vlen, olen;
 
-	if (!READ_ONCE(kasumi_dpath_clean_enabled) || !path)
+	if (!kasumi_dpath_clean_active() || !path)
 		return 0;
 
 	if (!buf || !dpath_result)
@@ -158,7 +164,7 @@ int kasumi_dpath_postprocess(const struct path *path,
 int kasumi_dpath_filter_map_files(struct vm_area_struct *vma,
 				  char *buf, size_t buflen)
 {
-	if (!READ_ONCE(kasumi_dpath_clean_enabled))
+	if (!kasumi_dpath_clean_active())
 		return 0;
 
 	if (!vma || !vma->vm_file)
@@ -181,7 +187,7 @@ int kasumi_dpath_set_enabled(bool enabled)
 
 bool kasumi_dpath_is_enabled(void)
 {
-	return READ_ONCE(kasumi_dpath_clean_enabled);
+	return kasumi_dpath_clean_active();
 }
 
 int kasumi_dpath_clean_init(void)

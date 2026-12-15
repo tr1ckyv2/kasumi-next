@@ -885,7 +885,8 @@ bool kasumi_rule_scope_active(void)
 bool kasumi_rule_current_sees(u32 flags)
 {
 	return kasumi_rule_scope_active() &&
-	       ((flags & KSM_RULE_BYPASS_POLICY) ||
+	       (((flags & KSM_RULE_BYPASS_POLICY) &&
+		 kasumi_feature_active(KSM_FEATURE_RULE_BYPASS)) ||
 		kasumi_policy_current_is_view_target());
 }
 
@@ -910,7 +911,8 @@ KASUMI_NOCFI bool kasumi_hide_scope_allowed(bool storage_managed,
 
 	if (!kasumi_rule_scope_active())
 		return false;
-	if (flags & KSM_RULE_BYPASS_POLICY)
+	if ((flags & KSM_RULE_BYPASS_POLICY) &&
+	    kasumi_feature_active(KSM_FEATURE_RULE_BYPASS))
 		return true;
 
 	/* Pair with enable/disable publication before serving hide rules. */
@@ -2404,6 +2406,7 @@ int kasumi_rule_vpath_collect(struct file *file, struct list_head *out,
 			item->rule_flags = leaf ? rule->rule_flags : 0;
 		}
 		if ((rule->rule_flags & KSM_RULE_BYPASS_POLICY) &&
+		    kasumi_feature_active(KSM_FEATURE_RULE_BYPASS) &&
 		    (!item->bypass_redirect || (!item->bypass_direct_rule && leaf) ||
 		     (item->bypass_direct_rule == leaf &&
 		      rule->sequence >= item->bypass_sequence))) {
@@ -2589,7 +2592,8 @@ bool kasumi_rule_vpath_flags(const char *path, u64 generation, u32 *flags)
 		if (!kasumi_rule_visible(&entry->life, generation) ||
 		    strncmp(entry->src, path, len) || entry->src[len] != '/')
 			continue;
-		*flags |= entry->rule_flags & KSM_RULE_BYPASS_POLICY;
+		if (kasumi_feature_active(KSM_FEATURE_RULE_BYPASS))
+			*flags |= entry->rule_flags & KSM_RULE_BYPASS_POLICY;
 		found = true;
 	}
 	read_unlock(&kasumi_rule_prefix_lock);
@@ -2729,7 +2733,8 @@ bool kasumi_rule_vpath_visible(const char *path)
 		return true;
 	rcu_read_lock();
 	visible = kasumi_rule_vpath_flags(path, kasumi_rules_generation(), &flags) &&
-		  (flags & KSM_RULE_BYPASS_POLICY);
+		  (flags & KSM_RULE_BYPASS_POLICY) &&
+		  kasumi_feature_active(KSM_FEATURE_RULE_BYPASS);
 	rcu_read_unlock();
 	return visible;
 }
@@ -3070,7 +3075,8 @@ KASUMI_NOCFI char *kasumi_resolve_target_slow(const char *pathname)
 
 		if (!kasumi_rule_visible(&me->life, generation))
 			continue;
-		if (!kasumi_rule_current_sees(me->rule_flags) || !me->src ||
+		if (!kasumi_feature_active(KSM_FEATURE_MERGE_DIR) ||
+		    !kasumi_rule_current_sees(me->rule_flags) || !me->src ||
 		    !me->target)
 			continue;
 		src_len = strlen(me->src);
@@ -3139,7 +3145,8 @@ static bool kasumi_hide_rule_matches(const char *pathname)
 	u32 hash;
 	size_t len;
 
-	if (!pathname || !*pathname)
+	if (!kasumi_feature_active(KSM_FEATURE_MANAGED_HIDE) ||
+	    !pathname || !*pathname)
 		return false;
 	if (atomic_read(&kasumi_hide_count) == 0)
 		return false;

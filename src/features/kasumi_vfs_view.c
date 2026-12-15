@@ -139,7 +139,8 @@ static bool kasumi_xattr_target(struct dentry *dentry)
 	bool found = false;
 	u64 generation = kasumi_rules_generation();
 
-	if (!READ_ONCE(kasumi_xattr_ready) || !dentry || !dentry->d_sb ||
+	if (!kasumi_feature_active(KSM_FEATURE_OVERLAY_XATTR_HIDE) ||
+	    !READ_ONCE(kasumi_xattr_ready) || !dentry || !dentry->d_sb ||
 	    !kasumi_policy_current_is_spoof_target())
 		return false;
 	rcu_read_lock();

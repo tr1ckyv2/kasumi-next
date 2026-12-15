@@ -164,7 +164,8 @@ static int kasumi_statx_sys_krp_ret(struct kretprobe_instance *ri,
 
 	(void)ri;
 
-	if (!READ_ONCE(kasumi_statx_clear_mask))
+	if (!kasumi_feature_active(KSM_FEATURE_STATX_OVERRIDE) ||
+	    !READ_ONCE(kasumi_statx_clear_mask))
 		return 0;
 
 	ret = regs_return_value(regs);

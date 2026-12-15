@@ -902,6 +902,9 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 				     "Kasumi Protocol: %d\n", KSM_PROTOCOL_VERSION);
 		written += scnprintf(kbuf + written, buf_size - written,
 				     "Kasumi Enabled: %d\n", kasumi_enabled ? 1 : 0);
+		written += scnprintf(kbuf + written, buf_size - written,
+				     "feature_mask 0x%x\n",
+				     (unsigned int)READ_ONCE(kasumi_feature_enabled_mask));
 		hash_for_each_rcu(kasumi_paths, bkt, entry, node) {
 			if (written >= buf_size) break;
 			written += scnprintf(kbuf + written, buf_size - written,
