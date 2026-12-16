@@ -11,6 +11,7 @@
 #include "kasumi_conflict.h"
 #include "kasumi_runtime.h"
 
+#ifdef CONFIG_MODULES
 static const char *const conflicting_modules[] = {
     "kasumi_lkm",
     "pathmask",
@@ -118,3 +119,23 @@ void kasumi_module_guard_exit(void)
 	unregister_module_notifier(&kasumi_module_notifier);
 	guard_registered = false;
 }
+#else
+/* Without CONFIG_MODULES the kernel cannot load any module to conflict with. */
+int kasumi_module_guard_acquire(void)
+{
+	return 0;
+}
+
+void kasumi_module_guard_release(void)
+{
+}
+
+int kasumi_module_guard_init(void)
+{
+	return 0;
+}
+
+void kasumi_module_guard_exit(void)
+{
+}
+#endif

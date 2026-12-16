@@ -265,9 +265,12 @@ To remove smoke mode, revert `drivers/Kconfig`, `drivers/Makefile`, and
 #### Full built-in core (later trial, not first)
 
 The default mode copies `src/` to `drivers/kasumi` and enables
-`CONFIG_KASUMI_NEXT=y`. It also enables `CONFIG_MODULES=y` because Linux 5.4
-`KPROBES` depends on it, plus `CONFIG_KPROBES=y`, `CONFIG_KALLSYMS=y`, and
-`CONFIG_KALLSYMS_ALL=y`. That is a separate decision from the first smoke
+`CONFIG_KASUMI_NEXT=y`. It keeps `CONFIG_MODULES` off, enables
+`CONFIG_KPROBES=y`, `CONFIG_KALLSYMS=y`, and `CONFIG_KALLSYMS_ALL=y`, and
+disables `CONFIG_KPROBE_EVENTS`. The script also applies
+`scripts/kprobes-no-modules.patch` to the kernel tree. This patch removes the
+`MODULES` dependency from `KPROBES` and makes Linux 5.4 `kernel/kprobes.c`
+build without module support. That is a separate decision from the first smoke
 test.
 
 ```bash

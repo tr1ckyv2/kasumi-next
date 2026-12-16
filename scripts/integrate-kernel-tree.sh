@@ -22,9 +22,9 @@ Usage: scripts/integrate-kernel-tree.sh --kernel <kernel-dir> [options]
   -h, --help           Show this help
 
 The default mode copies src/ to drivers/kasumi and enables the full built-in
-core. That mode sets CONFIG_MODULES=y because Linux 5.4 KPROBES depends on it.
-Use --smoke for the first boot test, where Sakura module support stays off.
-Run the script again after updating Kasumi Next to refresh the sources.
+core with CONFIG_MODULES off. It patches Linux 5.4 KPROBES so kprobes builds
+without module support. Use --smoke for the first boot test. Run the script
+again after updating Kasumi Next to refresh the sources.
 USAGE
 }
 
@@ -83,8 +83,9 @@ else
 	KCONFIG_LINE='drivers/kasumi/Kconfig'
 	MAKE_LINE='obj-$(CONFIG_KASUMI_NEXT)\t+= kasumi/'
 	MAKE_MATCH='CONFIG_KASUMI_NEXT.*kasumi/'
-	CONFIGS="CONFIG_MODULES=y
+	CONFIGS="# CONFIG_MODULES is not set
 CONFIG_KPROBES=y
+# CONFIG_KPROBE_EVENTS is not set
 CONFIG_KALLSYMS=y
 CONFIG_KALLSYMS_ALL=y
 CONFIG_KASUMI_NEXT=y"
@@ -97,6 +98,40 @@ mkdir -p "$DEST"
 		! -path './.git/*' -print0 |
 		tar --null -cf - -T -
 ) | tar -C "$DEST" -xf -
+
+apply_kprobes_patch() {
+	local patch_file="$ROOT/scripts/kprobes-no-modules.patch"
+
+	[ -f "$patch_file" ] || {
+		echo "KPROBES patch not found: $patch_file" >&2
+		exit 1
+	}
+	if git -C "$KERNEL_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+		if git -C "$KERNEL_DIR" apply --reverse --check "$patch_file" 2>/dev/null; then
+			echo "KPROBES no-modules patch is already applied."
+		elif git -C "$KERNEL_DIR" apply --check "$patch_file" 2>/dev/null; then
+			git -C "$KERNEL_DIR" apply "$patch_file"
+			echo "Applied KPROBES no-modules patch."
+		else
+			echo "KPROBES no-modules patch does not apply cleanly." >&2
+			exit 1
+		fi
+	else
+		if patch -d "$KERNEL_DIR" -p1 -R --dry-run -s < "$patch_file" >/dev/null 2>&1; then
+			echo "KPROBES no-modules patch is already applied."
+		elif patch -d "$KERNEL_DIR" -p1 --dry-run -s < "$patch_file" >/dev/null 2>&1; then
+			patch -d "$KERNEL_DIR" -p1 -s < "$patch_file"
+			echo "Applied KPROBES no-modules patch."
+		else
+			echo "KPROBES no-modules patch does not apply cleanly." >&2
+			exit 1
+		fi
+	fi
+}
+
+if [ "$SMOKE" -eq 0 ]; then
+	apply_kprobes_patch
+fi
 
 if ! grep -q "$KCONFIG_LINE" "$KERNEL_DIR/drivers/Kconfig"; then
 	sed -i '$a source "'"$KCONFIG_LINE"'"' "$KERNEL_DIR/drivers/Kconfig"
@@ -112,13 +147,23 @@ if [ "$SET_DEFCONFIG" -eq 1 ]; then
 	else
 		while IFS= read -r cfg; do
 			[ -n "$cfg" ] || continue
-			key="${cfg%%=*}"
-			if grep -q "^${key}=" "$DEFCONFIG_PATH"; then
-				sed -i "s/^${key}=.*/${cfg}/" "$DEFCONFIG_PATH"
-			elif ! grep -q "^# ${key} is not set$" "$DEFCONFIG_PATH"; then
-				printf '%s\n' "$cfg" >> "$DEFCONFIG_PATH"
+			if [[ "$cfg" == "# "*" is not set" ]]; then
+				key="${cfg#\# }"
+				key="${key% is not set}"
+				if grep -q "^${key}=" "$DEFCONFIG_PATH"; then
+					sed -i "s/^${key}=.*/${cfg}/" "$DEFCONFIG_PATH"
+				elif ! grep -q "^# ${key} is not set$" "$DEFCONFIG_PATH"; then
+					printf '%s\n' "$cfg" >> "$DEFCONFIG_PATH"
+				fi
 			else
-				sed -i "s/^# ${key} is not set$/${cfg}/" "$DEFCONFIG_PATH"
+				key="${cfg%%=*}"
+				if grep -q "^${key}=" "$DEFCONFIG_PATH"; then
+					sed -i "s/^${key}=.*/${cfg}/" "$DEFCONFIG_PATH"
+				elif grep -q "^# ${key} is not set$" "$DEFCONFIG_PATH"; then
+					sed -i "s/^# ${key} is not set$/${cfg}/" "$DEFCONFIG_PATH"
+				else
+					printf '%s\n' "$cfg" >> "$DEFCONFIG_PATH"
+				fi
 			fi
 		done <<EOF
 $CONFIGS
@@ -131,7 +176,7 @@ echo "Installed $([ "$SMOKE" -eq 1 ] && echo 'Kasumi Next boot smoke driver' || 
 if [ "$SMOKE" -eq 1 ]; then
 	echo "Smoke mode does not change CONFIG_MODULES or CONFIG_KPROBES."
 else
-	echo "Full mode enables CONFIG_MODULES=y because Linux 5.4 KPROBES depends on it."
+	echo "Full mode keeps CONFIG_MODULES off and patches KPROBES to build without it."
 fi
 echo "Next steps:"
 echo "  make ARCH=arm64 LLVM=1 O=<out> <defconfig>"

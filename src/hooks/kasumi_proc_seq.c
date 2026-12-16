@@ -426,12 +426,14 @@ static KASUMI_NOCFI int kasumi_seq_show(struct seq_file *seq, void *item)
 				return SEQ_SKIP;
 		}
 	}
+#ifdef CONFIG_MODULES
 	if (state->kind == KASUMI_SEQ_MODULES && kasumi_config_enabled()) {
 		struct module *mod = list_entry(item, struct module, list);
 
 		if (kasumi_tr1hide_module_hidden(mod->name))
 			return SEQ_SKIP;
 	}
+#endif
 	if (state->kind == KASUMI_SEQ_FDINFO && state->fdinfo_projection)
 		return kasumi_seq_fdinfo(state, seq);
 	if (state->kind == KASUMI_SEQ_COMM) {

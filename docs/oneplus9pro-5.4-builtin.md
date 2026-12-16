@@ -46,13 +46,19 @@ compatibility. Remove smoke mode by reverting `drivers/Kconfig`,
 `drivers/Makefile`, and the defconfig, then deleting
 `drivers/kasumi_boot_smoke`.
 
+After the smoke test, run the full integration. The final `.config` must keep
+`# CONFIG_MODULES is not set` and `CONFIG_KPROBES=y`. If `olddefconfig` turns
+`CONFIG_MODULES` back on, the kernel tree is not patched correctly or the
+defconfig still sets it.
+
 ## Full built-in core: later trial
 
 ## What the kernel needs
 
 - `CONFIG_ARM64=y`
-- `CONFIG_MODULES=y` (Linux 5.4 `KPROBES` depends on it)
+- `# CONFIG_MODULES is not set` (no loadable module support)
 - `CONFIG_KPROBES=y`
+- `# CONFIG_KPROBE_EVENTS is not set`
 - `CONFIG_KALLSYMS=y`
 - `CONFIG_KALLSYMS_ALL=y`
 - `CONFIG_KASUMI_NEXT=y`
@@ -60,8 +66,13 @@ compatibility. Remove smoke mode by reverting `drivers/Kconfig`,
 - `CONFIG_FTRACE` / dynamic ftrace are optional; VFS hooks fall back to kprobes.
 - A root provider such as KernelSU or APatch for the userspace manager.
 
+Linux 5.4 `KPROBES` depends on `MODULES` by default. The integration script
+applies `scripts/kprobes-no-modules.patch`, which removes that dependency and
+makes `kernel/kprobes.c` compile and link with `CONFIG_MODULES=n`.
+
 The kernel still resolves unexported VFS symbols at runtime. `KALLSYMS_ALL`
-is required so the `module_mutex` and `modules` symbols are visible.
+is required so those symbols are visible. Module conflict checks and module
+sysfs hiding are disabled when `CONFIG_MODULES` is off.
 
 ## Integrate into the kernel tree
 
@@ -72,10 +83,10 @@ scripts/integrate-kernel-tree.sh --kernel /path/to/op9-kernel
 ```
 
 The script copies `src/` into `drivers/kasumi`, adds the Kconfig source and
-the `drivers/Makefile` object line, and appends the required configs to
-`arch/arm64/configs/sakura_defconfig`. This default mode sets
-`CONFIG_MODULES=y` because Linux 5.4 `KPROBES` depends on it. Use `--smoke`
-for the first trial instead. Re-run it after changing Kasumi Next.
+the `drivers/Makefile` object line, applies the `KPROBES` no-modules patch,
+and sets `# CONFIG_MODULES is not set` plus the required configs in
+`arch/arm64/configs/sakura_defconfig`. Use `--smoke` for the first boot trial.
+Re-run it after changing Kasumi Next.
 
 Then build the kernel with the same toolchain as the Sakura.MTX tree:
 
@@ -110,12 +121,13 @@ make ARCH=arm64 LLVM=1 O=../SAKURA_OUT -j$(nproc) Image
 
 ## Not yet verified
 
-- Full kernel `Image` link from the built-in core.
+- Full kernel `Image` link from the built-in core with `CONFIG_MODULES=n`.
 - Full kernel boot and runtime behavior on OnePlus 9 Pro hardware.
 - KernelSU / APatch manager interaction with the built-in core.
 - All hiding and evasion subsystems on 5.4 (fanotify is absent in this tree).
 - Kagami embedded detection, no-LKM operation, and embedded rule application.
 
-Earlier compile evidence on Sakura.MTX 5.4.305 only showed that the in-tree
-objects compile (`drivers/kasumi/built-in.a`). That is not boot or runtime
-evidence.
+Earlier compile evidence on Sakura.MTX 5.4.305 showed that the in-tree objects
+compile (`drivers/kasumi/built-in.a`) with `CONFIG_MODULES=y`. The no-modules
+kprobes patch and built-in guards have not been compile-tested yet. That is not
+boot or runtime evidence.

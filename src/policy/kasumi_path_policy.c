@@ -240,11 +240,13 @@ static KASUMI_NOCFI bool kasumi_policy_pin_stable_provider(unsigned long addr,
 		return false;
 	if (*owner)
 		return true;
-	if (!kasumi_policy_resolve_module_address())
-		return false;
 	if (!kasumi_core_kernel_text_ptr)
 		kasumi_core_kernel_text_ptr =
 			(void *)kasumi_lookup_callable_quiet("core_kernel_text");
+	if (!kasumi_policy_resolve_module_address())
+		/* No module support: only built-in core text can be pinned. */
+		return kasumi_core_kernel_text_ptr &&
+		       kasumi_core_kernel_text_ptr(addr);
 	preempt_disable();
 	provider = kasumi_module_address_ptr(addr);
 	module_address = provider != NULL;

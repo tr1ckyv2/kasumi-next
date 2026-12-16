@@ -11,6 +11,7 @@
 
 #include "kasumi_module_sysfs.h"
 
+#ifdef CONFIG_MODULES
 #ifdef CONFIG_SYSFS
 /* Private metadata prefixes from kernel/params.c and kernel/module.c (or
  * kernel/module/sysfs.c). Only the prefixes are accessed; the variable-sized
@@ -177,3 +178,13 @@ void kasumi_module_sysfs_exit(void)
 	kasumi_module_sect_attrs_free(mod);
 #endif
 }
+#else
+/* Built-in code has no module metadata in sysfs. */
+void kasumi_module_sysfs_hide(void)
+{
+}
+
+void kasumi_module_sysfs_exit(void)
+{
+}
+#endif

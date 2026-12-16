@@ -7,6 +7,8 @@ config KASUMI_NEXT
 	depends on KALLSYMS_ALL
 	help
 	  Build the Kasumi Next core into the kernel image instead of loading
-	  kasumi_lkm.ko as a module. The kernel must provide KPROBES and
+	  kasumi_next_lkm.ko as a module. The kernel must provide KPROBES and
 	  KALLSYMS_ALL because the core resolves unexported VFS symbols at
-	  initialization. This is intended for non-GKI vendor kernels.
+	  initialization. CONFIG_MODULES is not required; the integration
+	  script patches Linux 5.4 KPROBES to build without module support.
+	  This is intended for non-GKI vendor kernels.

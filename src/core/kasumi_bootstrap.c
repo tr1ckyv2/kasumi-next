@@ -267,8 +267,12 @@ static int kasumi_resolve_runtime_symbols(void)
 	kasumi_module_refcount_ptr =
 		(void *)kasumi_lookup_callable_quiet("module_refcount");
 	if (!kasumi_module_refcount_ptr) {
+#ifdef CONFIG_MODULES
 		pr_err("Kasumi Next: FATAL - module_refcount not found\n");
 		return -ENOENT;
+#else
+		pr_info("Kasumi Next: module_refcount unavailable without CONFIG_MODULES, continuing as built-in\n");
+#endif
 	}
 	kasumi_d_path = (void *)kasumi_lookup_callable("d_path");
 	kasumi_d_lookup_ptr = (void *)kasumi_lookup_callable("d_lookup");
