@@ -827,6 +827,21 @@ static int kasumi_ioctl_property(unsigned long cmd, void __user *arg)
 	return kasumi_prop_del_rule(rule.name);
 }
 
+static int kasumi_ioctl_uname(unsigned long cmd, void __user *arg)
+{
+	__u32 enable;
+	struct kasumi_uname_override override;
+
+	if (cmd == KSM_IOC_SET_UNAME_ENABLED) {
+		if (copy_from_user(&enable, arg, sizeof(enable)))
+			return -EFAULT;
+		return kasumi_uname_set_enabled(enable != 0);
+	}
+	if (copy_from_user(&override, arg, sizeof(override)))
+		return -EFAULT;
+	return kasumi_uname_set_override(&override);
+}
+
 static int kasumi_ioctl_whiteout(unsigned long cmd, void __user *arg)
 {
 	struct kasumi_syscall_arg rule;
@@ -1366,7 +1381,7 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 			!!(active_mask & KSM_FEATURE_PROPERTY_SPOOF),
 			!!(advertised & KSM_FEATURE_PROPERTY_SPOOF),
 			spoof_status.property_enabled, spoof_status.property_rules,
-			!!(active_mask & KSM_FEATURE_UNAME_SPOOF),
+			spoof_status.uname_enabled,
 			!!(advertised & KSM_FEATURE_UNAME_SPOOF),
 			spoof_status.uname_hook, spoof_status.uname_enabled,
 			!!(active_mask & KSM_FEATURE_CMDLINE_SPOOF),
@@ -2149,6 +2164,10 @@ static KASUMI_NOCFI long kasumi_dev_ioctl(struct file *file, unsigned int cmd,
 	case KSM_IOC_SET_PROPERTY_RULE:
 	case KSM_IOC_DEL_PROPERTY_RULE:
 		ret = kasumi_ioctl_property(cmd, (void __user *)arg);
+		break;
+	case KSM_IOC_SET_UNAME:
+	case KSM_IOC_SET_UNAME_ENABLED:
+		ret = kasumi_ioctl_uname(cmd, (void __user *)arg);
 		break;
 	case KSM_IOC_ADD_WHITEOUT:
 	case KSM_IOC_DEL_WHITEOUT:

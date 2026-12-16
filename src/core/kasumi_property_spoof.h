@@ -41,6 +41,7 @@ int kasumi_prop_del_rule(const char *name);
 /* Uname spoofing */
 int kasumi_uname_apply_override(struct new_utsname *name);
 int kasumi_uname_set_override(struct kasumi_uname_override *arg);
+int kasumi_uname_set_enabled(bool enabled);
 
 /* Cmdline spoofing */
 const char *kasumi_cmdline_get_override(size_t *len);

@@ -42,12 +42,15 @@ Kasumi Next 基于上游 Kasumi（`Rouyashiki/Kasumi`，commit `56d4c79`）。
 - **statx 覆盖**（`KSM_FEATURE_STATX_OVERRIDE`，bit 22）：通过 `statx`
   kretprobe 清除受管路径的 `STATX_ATTR_MOUNT_ROOT` 和
   `STATX_ATTR_MOUNT_POINT`。IOCTL：`KSM_IOC_SET_STATX_POLICY`（61）。
-- **属性、uname 与 cmdline 控制**（`KSM_FEATURE_PROPERTY_SPOOF`、
-  `KSM_FEATURE_UNAME_SPOOF`、`KSM_FEATURE_CMDLINE_SPOOF`，bit 18-20）：
-  Android 属性规则，以及 `uname` 字段和 `/proc/cmdline` 覆盖。
-  IOCTL：`KSM_IOC_SET_PROPERTY_RULE`（57）、
-  `KSM_IOC_DEL_PROPERTY_RULE`（58）、`KSM_IOC_SET_UNAME`（55）、
-  `KSM_IOC_SET_CMDLINE`（56）。
+- **属性与 cmdline 控制**（`KSM_FEATURE_PROPERTY_SPOOF`、
+  `KSM_FEATURE_CMDLINE_SPOOF`，bit 18 和 20）：Android 属性规则以及
+  `/proc/cmdline` 覆盖。IOCTL：`KSM_IOC_SET_PROPERTY_RULE`（57）、
+  `KSM_IOC_DEL_PROPERTY_RULE`（58）、`KSM_IOC_SET_CMDLINE`（56）。
+- **可选 uname spoof**（`KSM_FEATURE_UNAME_SPOOF`，bit 19，能力位）：
+  通过 `newuname` kretprobe 覆盖 `uname` 字段。它独立于 VFS feature mask 和
+  全局 VFS 启用门控。自身开关为 `KSM_IOC_SET_UNAME_ENABLED`（63）；
+  `KSM_IOC_SET_UNAME`（55）保存覆盖字段。能力位仍会上报，但 uname spoof
+  不要求该位出现在 VFS feature mask 中。
 - **d_path 清理**（`KSM_FEATURE_DPATH_CLEAN`，bit 23）：为
   `/proc/<pid>/maps`、`/proc/<pid>/fd` 符号链接和 `map_files` 重写受管路径。
 - **Whiteout（白障）**（`KSM_FEATURE_WHITEOUT`，bit 21）：在选定路径下隐藏
@@ -334,7 +337,7 @@ ioctl(fd, KSM_IOC_PREPARE_UNLOAD, &q);
 
 ### 已移除或不支持的 ABI 槽位
 
-- uname 与 `/proc/cmdline` spoof 已移除，旧 command/feature 编号仅保留占位。
+- `/proc/cmdline` spoof 已移除，旧 command/feature 编号仅保留占位。uname spoof 仍作为独立可选子系统提供（command 55 和 63，能力位 19）。
 - `KSM_IOC_SET_MIRROR_PATH` 只保留 ABI 编号，返回 `-EOPNOTSUPP`。
 - LKM 不支持 `KSM_IOC_REORDER_MNT_ID`，调用会返回 `-EOPNOTSUPP`。
 

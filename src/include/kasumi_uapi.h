@@ -515,6 +515,8 @@ struct kasumi_conflict_ack_arg {
 /* Commands 55-56: uname and cmdline override. */
 #define KSM_IOC_SET_UNAME   _IOW(KSM_IOC_MAGIC, 55, struct kasumi_uname_override)
 #define KSM_IOC_SET_CMDLINE _IOW(KSM_IOC_MAGIC, 56, struct kasumi_cmdline_override)
+/* Command 63: independent uname spoof enable switch, outside the VFS feature mask. */
+#define KSM_IOC_SET_UNAME_ENABLED _IOW(KSM_IOC_MAGIC, 63, __u32)
 
 /* Diagnostics remain available while a loaded instance is quiescing. */
 /* Commands 57-61: property, whiteout and statx policy. */

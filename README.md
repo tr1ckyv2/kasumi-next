@@ -50,11 +50,16 @@ This fork adds the following changes and extras:
 - **statx override** (`KSM_FEATURE_STATX_OVERRIDE`, bit 22): clears
   `STATX_ATTR_MOUNT_ROOT` and `STATX_ATTR_MOUNT_POINT` for managed paths through
   a `statx` kretprobe. IOCTL: `KSM_IOC_SET_STATX_POLICY` (61).
-- **Property, uname and cmdline control** (`KSM_FEATURE_PROPERTY_SPOOF`,
-  `KSM_FEATURE_UNAME_SPOOF`, `KSM_FEATURE_CMDLINE_SPOOF`, bits 18-20): rules for
-  Android properties and overrides for `uname` fields and `/proc/cmdline`.
-  IOCTLs: `KSM_IOC_SET_PROPERTY_RULE` (57), `KSM_IOC_DEL_PROPERTY_RULE` (58),
-  `KSM_IOC_SET_UNAME` (55), `KSM_IOC_SET_CMDLINE` (56).
+- **Property and cmdline control** (`KSM_FEATURE_PROPERTY_SPOOF`,
+  `KSM_FEATURE_CMDLINE_SPOOF`, bits 18 and 20): rules for Android properties
+  and overrides for `/proc/cmdline`. IOCTLs: `KSM_IOC_SET_PROPERTY_RULE` (57),
+  `KSM_IOC_DEL_PROPERTY_RULE` (58), `KSM_IOC_SET_CMDLINE` (56).
+- **Optional uname spoof** (`KSM_FEATURE_UNAME_SPOOF`, bit 19, capability):
+  overrides `uname` fields through the `newuname` kretprobe. It is independent
+  of the VFS feature mask and the global VFS enable gate. Its own switch is
+  `KSM_IOC_SET_UNAME_ENABLED` (63); `KSM_IOC_SET_UNAME` (55) stores the override
+  fields. The capability bit remains advertised, but uname spoof does not
+  require the bit to be set in the VFS feature mask.
 - **d_path cleanup** (`KSM_FEATURE_DPATH_CLEAN`, bit 23): rewrites managed paths
   for `/proc/<pid>/maps`, `/proc/<pid>/fd` symlinks and `map_files`.
 - **Whiteout** (`KSM_FEATURE_WHITEOUT`, bit 21): rules that hide module files
@@ -76,7 +81,8 @@ controllers to use.
 - A shared `kasumi_feature_active()` check gates hiding and evasion paths by the
   enabled feature mask. The batch configuration allowlist accepts every
   defined feature bit, and `GET_FEATURES` reports installed subsystems after
-  state resets. `CLEAR_ALL` clears conflict shadows.
+  state resets. Uname spoof is the exception: it is gated only by its own
+  independent switch. `CLEAR_ALL` clears conflict shadows.
 - Fixes include a C90 declaration in the whiteout module, local kretprobe
   register macros for arm64, partial proc map support reported as unsupported
   instead of a failure, and visible path lookup through the policy API.
@@ -357,7 +363,7 @@ ioctl(fd, KSM_IOC_PREPARE_UNLOAD, &q);
 
 ### Removed or unsupported ABI slots
 
-- uname and `/proc/cmdline` spoofing have been removed; their old command/feature numbers remain reserved.
+- `/proc/cmdline` spoofing has been removed; its old command/feature numbers remain reserved. uname spoofing remains available as an independent optional subsystem (commands 55 and 63, capability bit 19).
 - `KSM_IOC_SET_MIRROR_PATH` is retained for ABI numbering and returns `-EOPNOTSUPP`.
 - `KSM_IOC_REORDER_MNT_ID` is not supported by the LKM build and returns `-EOPNOTSUPP`.
 
