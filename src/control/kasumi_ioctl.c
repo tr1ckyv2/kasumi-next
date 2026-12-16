@@ -888,6 +888,8 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 		kasumi_cleanup_locked();
 		mutex_unlock(&kasumi_config_mutex);
 		kasumi_dirhijack_clear();
+		/* Rebind the built-in Tr1Hook hide paths after dirhijack reset. */
+		kasumi_hide_rules_changed();
 		kasumi_fop_override_clear();
 		kasumi_sop_shadow_reap();
 		kasumi_fake_mi_invalidate_all();

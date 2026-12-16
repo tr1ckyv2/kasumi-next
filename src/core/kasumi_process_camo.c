@@ -113,6 +113,11 @@ static const char *kasumi_camo_self_names[] = {
 	"kasumi_lkm",
 	"kasumi_next_lkm",
 	"kasumictl",
+	/* Tr1Hook/tr1zygisk userspace helper and broker names. */
+	"gki_linker",
+	"tr1hook",
+	"tr1hookd",
+	"kernel_lkm",
 	NULL
 };
 

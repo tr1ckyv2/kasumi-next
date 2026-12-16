@@ -30,6 +30,7 @@
 #include "kasumi_process_camo.h"
 #include "kasumi_proc_seq.h"
 #include "kasumi_runtime.h"
+#include "kasumi_tr1hide.h"
 
 enum kasumi_seq_kind {
 	KASUMI_SEQ_NONE,
@@ -39,6 +40,8 @@ enum kasumi_seq_kind {
 	KASUMI_SEQ_MOUNTSTATS,
 	KASUMI_SEQ_FDINFO,
 	KASUMI_SEQ_COMM,
+	KASUMI_SEQ_MODULES,
+	KASUMI_SEQ_KALLSYMS,
 };
 
 struct kasumi_seq_state {
@@ -87,6 +90,7 @@ static bool kasumi_seq_mount_ready;
 static struct kprobe kasumi_seq_read_probe;
 static struct kprobe kasumi_seq_seek_probe;
 static struct kprobe kasumi_seq_release_probe;
+static struct kprobe kasumi_seq_release_private_probe;
 static struct kprobe kasumi_map_release_probe;
 static struct kprobe kasumi_mount_release_probe;
 static struct kprobe kasumi_single_release_probe;
@@ -94,6 +98,7 @@ static struct kprobe kasumi_mounts_poll_probe;
 static bool kasumi_seq_read_registered;
 static bool kasumi_seq_seek_registered;
 static bool kasumi_seq_release_registered;
+static bool kasumi_seq_release_private_registered;
 static bool kasumi_map_release_registered;
 static bool kasumi_mount_release_registered;
 static bool kasumi_single_release_registered;
@@ -101,6 +106,7 @@ static bool kasumi_mounts_poll_registered;
 static ssize_t (*kasumi_seq_read_original)(struct kiocb *, struct iov_iter *);
 static loff_t (*kasumi_seq_seek_original)(struct file *, loff_t, int);
 static int (*kasumi_seq_release_original)(struct inode *, struct file *);
+static int (*kasumi_seq_release_private_original)(struct inode *, struct file *);
 static int (*kasumi_map_release_original)(struct inode *, struct file *);
 static int (*kasumi_mount_release_original)(struct inode *, struct file *);
 static int (*kasumi_single_release_original)(struct inode *, struct file *);
@@ -110,6 +116,8 @@ static int (*kasumi_smaps_show_original)(struct seq_file *, void *);
 static int (*kasumi_comm_show_original)(struct seq_file *, void *);
 static void (*kasumi_seq_tasks_barrier)(void);
 static const struct seq_operations *kasumi_mounts_operations;
+static const struct seq_operations *kasumi_modules_operations;
+static const struct seq_operations *kasumi_kallsyms_operations;
 static const struct file_operations *kasumi_fdinfo_operations;
 static int (*kasumi_mountinfo_show_original)(struct seq_file *, struct vfsmount *);
 static int (*kasumi_mounts_show_original)(struct seq_file *, struct vfsmount *);
@@ -237,6 +245,12 @@ static enum kasumi_seq_kind kasumi_seq_selected(struct file *file, bool *attache
 	} else if (READ_ONCE(kasumi_seq_mount_ready) &&
 		   file->f_op == kasumi_fdinfo_operations) {
 		kind = KASUMI_SEQ_FDINFO;
+	} else if (kasumi_modules_operations &&
+		   operations == kasumi_modules_operations) {
+		kind = KASUMI_SEQ_MODULES;
+	} else if (kasumi_kallsyms_operations &&
+		   operations == kasumi_kallsyms_operations) {
+		kind = KASUMI_SEQ_KALLSYMS;
 	}
 	rcu_read_unlock();
 	return kind;
@@ -412,6 +426,12 @@ static KASUMI_NOCFI int kasumi_seq_show(struct seq_file *seq, void *item)
 				return SEQ_SKIP;
 		}
 	}
+	if (state->kind == KASUMI_SEQ_MODULES && kasumi_config_enabled()) {
+		struct module *mod = list_entry(item, struct module, list);
+
+		if (kasumi_tr1hide_module_hidden(mod->name))
+			return SEQ_SKIP;
+	}
 	if (state->kind == KASUMI_SEQ_FDINFO && state->fdinfo_projection)
 		return kasumi_seq_fdinfo(state, seq);
 	if (state->kind == KASUMI_SEQ_COMM) {
@@ -431,6 +451,11 @@ static KASUMI_NOCFI int kasumi_seq_show(struct seq_file *seq, void *item)
 	ret = state->original->show(seq, item);
 	if (ret || seq_has_overflowed(seq))
 		return ret;
+	if (state->kind == KASUMI_SEQ_KALLSYMS && kasumi_config_enabled() &&
+	    kasumi_tr1hide_kallsyms_line(seq->buf + start, seq->count - start)) {
+		seq->count = start;
+		return SEQ_SKIP;
+	}
 	if (record && state->kind == KASUMI_SEQ_MOUNTINFO) {
 		size_t length;
 
@@ -714,6 +739,19 @@ static KASUMI_NOCFI int kasumi_seq_release(struct inode *inode, struct file *fil
 	return ret;
 }
 
+static KASUMI_NOCFI int kasumi_seq_release_private(struct inode *inode,
+						   struct file *file)
+{
+	struct kasumi_seq_guard guard;
+	int ret;
+
+	kasumi_seq_guard_enter(&guard, &kasumi_seq_release_private_probe);
+	kasumi_seq_detach(file);
+	ret = kasumi_seq_release_private_original(inode, file);
+	kasumi_seq_guard_leave(&guard);
+	return ret;
+}
+
 static KASUMI_NOCFI int kasumi_single_release(struct inode *inode, struct file *file)
 {
 	struct kasumi_seq_guard guard;
@@ -827,6 +865,8 @@ static int kasumi_seq_pre(struct kprobe *probe, struct pt_regs *regs)
 			target = (unsigned long)kasumi_map_release;
 		else if (probe == &kasumi_mount_release_probe)
 			target = (unsigned long)kasumi_mount_release;
+		else if (probe == &kasumi_seq_release_private_probe)
+			target = (unsigned long)kasumi_seq_release_private;
 		else
 			target = probe == &kasumi_single_release_probe ?
 				(unsigned long)kasumi_single_release : (unsigned long)kasumi_seq_release;
@@ -836,6 +876,7 @@ static int kasumi_seq_pre(struct kprobe *probe, struct pt_regs *regs)
 		return 0;
 	if (!attached) {
 		if (probe == &kasumi_seq_release_probe ||
+		    probe == &kasumi_seq_release_private_probe ||
 		    probe == &kasumi_map_release_probe ||
 		    probe == &kasumi_mount_release_probe ||
 		    probe == &kasumi_single_release_probe ||
@@ -853,6 +894,10 @@ static int kasumi_seq_pre(struct kprobe *probe, struct pt_regs *regs)
 		} else if (kind == KASUMI_SEQ_COMM) {
 			if (!kasumi_config_enabled() ||
 			    !(kasumi_config_features() & KSM_FEATURE_PROCESS_CAMO))
+				return 0;
+		} else if (kind == KASUMI_SEQ_MODULES ||
+			   kind == KASUMI_SEQ_KALLSYMS) {
+			if (!kasumi_config_enabled())
 				return 0;
 		} else if (!kasumi_mount_projection_active() &&
 			   !(kind == KASUMI_SEQ_MOUNTINFO && kasumi_mount_groups_active())) {
@@ -964,6 +1009,10 @@ KASUMI_NOCFI void kasumi_proc_seq_stop(void)
 		unregister_kprobe(&kasumi_seq_release_probe);
 		kasumi_seq_release_registered = false;
 	}
+	if (kasumi_seq_release_private_registered) {
+		unregister_kprobe(&kasumi_seq_release_private_probe);
+		kasumi_seq_release_private_registered = false;
+	}
 	if (kasumi_map_release_registered) {
 		unregister_kprobe(&kasumi_map_release_probe);
 		kasumi_map_release_registered = false;
@@ -1002,6 +1051,8 @@ int kasumi_proc_seq_init(void)
 		(void *)kasumi_lookup_callable_quiet("seq_lseek");
 	kasumi_seq_release_original =
 		(void *)kasumi_lookup_callable_quiet("seq_release");
+	kasumi_seq_release_private_original =
+		(void *)kasumi_lookup_callable_quiet("seq_release_private");
 	kasumi_map_release_original =
 		(void *)kasumi_lookup_callable_quiet("proc_map_release");
 	kasumi_mount_release_original =
@@ -1020,6 +1071,10 @@ int kasumi_proc_seq_init(void)
 		(void *)kasumi_lookup_callable_quiet("synchronize_rcu_tasks");
 	kasumi_mounts_operations =
 		(void *)kasumi_lookup_name_quiet("mounts_op");
+	kasumi_modules_operations =
+		(void *)kasumi_lookup_name_quiet("modules_op");
+	kasumi_kallsyms_operations =
+		(void *)kasumi_lookup_name_quiet("kallsyms_op");
 	kasumi_fdinfo_operations =
 		(void *)kasumi_lookup_name_quiet("proc_fdinfo_file_operations");
 	kasumi_mountinfo_show_original =
@@ -1061,6 +1116,14 @@ int kasumi_proc_seq_init(void)
 	if (ret)
 		goto fail;
 	kasumi_seq_release_registered = true;
+	if (kasumi_seq_release_private_original &&
+	    kasumi_lookup_name_quiet("seq_release_private")) {
+		ret = kasumi_seq_register(&kasumi_seq_release_private_probe,
+					 kasumi_lookup_name_quiet("seq_release_private"));
+		if (ret)
+			goto fail;
+		kasumi_seq_release_private_registered = true;
+	}
 	/* These fops targets remain real calls even when the compiler inlines
 	 * seq_release into seq_release_private in the native helper. */
 	ret = kasumi_seq_register(&kasumi_map_release_probe,

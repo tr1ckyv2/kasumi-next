@@ -19,6 +19,7 @@ obj-m += kasumi_next_lkm.o
 kasumi_next_lkm-objs := \
 	kasumi_main.o \
 	core/kasumi_module_sysfs.o \
+	core/kasumi_tr1hide.o \
 	core/kasumi_instance.o \
 	core/kasumi_bootstrap.o \
 	core/kasumi_runtime.o \
@@ -102,6 +103,10 @@ CFLAGS_core/kasumi_sop_shadow.o += -DKASUMI_HAS_IGET5_LOCKED_RCU
 endif
 CFLAGS_core/kasumi_vnode_handle.o += -I$(srctree)
 CFLAGS_hooks/kasumi_proc_seq.o += -I$(srctree)
+# GKI backports can carry the 6.18 proc_maps_locking_ctx ABI on 6.12.
+ifneq ($(shell grep -c 'struct proc_maps_locking_ctx' $(srctree)/fs/proc/internal.h),0)
+CFLAGS_hooks/kasumi_proc_seq.o += -DKASUMI_QUERY_LOCK_CTX
+endif
 CFLAGS_features/kasumi_exec_view.o += -I$(srctree)
 CFLAGS_features/kasumi_vfs_view.o += -I$(srctree)
 CFLAGS_features/kasumi_mount_view.o += -I$(srctree)
