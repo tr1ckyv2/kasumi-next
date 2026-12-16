@@ -275,3 +275,16 @@ when the catalog contains the label. Python is not required:
 ```sh
 cargo test --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml
 ```
+
+Run the documented kernel label by itself, without reading a ZIP or contacting
+a device:
+
+```sh
+cargo run --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml -- \
+  --kernel-release '6.12.97-android16-7-g49288a0ab172-dirty-4k' --machine aarch64 --format text
+```
+
+This identifies `android16-6.12` and displays generation `7`. The final
+line explicitly says that no package check was requested and device load
+is unmeasured. The Python-free Cargo contract tests cover this example,
+the catalog families, and both JSON and text reports.
