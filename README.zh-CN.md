@@ -80,7 +80,7 @@ property/uname/cmdline、d_path 和 whiteout 模块提供控制规则和策略�
   检查 ELF 头、成员 CRC、SHA-256、`.modinfo`、`vermagic`、发布清单和矩阵一致性。
 - `tools/mount_preview/`：离线文件目标冲突预览、基线比较和已声明挂载计划的回归模式。
 - `tools/qemu_smoke/`：原生 ARM64 客户机冒烟运行器，生成带版本的 JSON 报告、
-  耗时汇总和可选文本变更日志。
+  耗时汇总和可选文本变更日志，并包含独立 uname spoof 开关的 GKI QEMU 回归测试。
 - `tools/support_report/`：根据包和 QEMU 报告生成有界、可复制的支持摘要。
 - `tools/offline_checks.py`：运行所有离线工具测试套件。
 - `.github/workflows/arm64-guest-smoke.yml`：手动 ARM64 客户机冒烟工作流。

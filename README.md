@@ -95,7 +95,8 @@ controllers to use.
 - `tools/mount_preview/`: offline file-target conflict preview, baseline
   comparison and regression mode for declared mount plans.
 - `tools/qemu_smoke/`: stock ARM64 guest smoke runner with a versioned JSON
-  report, timing summary and optional text changelog.
+  report, timing summary and optional text changelog, plus the GKI QEMU
+  regression for independent uname spoof toggling.
 - `tools/support_report/`: bounded, copyable support summary from package and
   QEMU reports.
 - `tools/offline_checks.py`: runs all offline tool test suites.
