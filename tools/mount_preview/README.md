@@ -138,21 +138,24 @@ KASUMI_BOOT_RESULT_BIN="$PWD/tools/mount_preview/rust/target/release/kasumi-boot
 
 ### Reproduce the offline plan benchmark
 
-Build release binaries, then compare whole-process runtimes for 1,000,
-5,000 and 10,000 synthetic declarations:
+Build and run the Rust benchmark for 1,000, 5,000 and 10,000 synthetic
+declarations. No Python interpreter is required for this benchmark or its
+Rust integration tests.
 
 ```sh
 cargo build --locked --offline --release --manifest-path tools/mount_preview/rust/Cargo.toml
-python3 tools/mount_preview/bench_offline.py \
+tools/mount_preview/rust/target/release/kasumi-plan-bench \
   --rust-bin-dir tools/mount_preview/rust/target/release --trials 11
+cargo test --locked --offline --manifest-path tools/mount_preview/rust/Cargo.toml
 ```
 
-The benchmark executes the actual preview and boot-result CLIs. Their JSON
-and exit status must match the Python test oracles on every trial. Add
-`--previous-rust-bin-dir` with release binaries built from the earlier
-revision to require byte-identical reports against the previous Rust
-engine and report its timing separately. It reverses execution order every
-other trial; reported medians include process startup, validation and output
-capture. Fixtures are generated locally, including conflict/ancestor groups,
-escaped Unicode names, and known or missing boot observations. No RSS,
-device performance, guest runtime or actual mounts are measured.
+The benchmark times the actual preview and boot-result processes, requires
+the expected conflict and unknown exit codes, and verifies byte-identical
+output across trials. The Rust integration test also checks each output
+against its reference digest. Add `--previous-rust-bin-dir` with release
+binaries from an earlier revision for a byte-for-byte comparison on every
+trial and separate timings; execution order alternates. Medians include
+startup, validation, exit sampling and output capture to a private temporary
+file. Fixtures include ancestor conflicts, escaped Unicode and a mix of known
+and missing boot observations. No RSS, Android runtime or actual mounts are
+measured.
