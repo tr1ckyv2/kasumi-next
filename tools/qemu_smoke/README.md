@@ -43,16 +43,17 @@ runner run inside `python3 tools/offline_checks.py`.
 
 ## Run locally
 
-Use Python 3.9+, `qemu-system-aarch64`, a stock ARM64 Linux Image with initramfs,
-serial and PSCI power-off support, and a **statically linked ARM64 BusyBox**.
-Install `zstd` only if the kernel Image is zstd compressed. Host and guest
-architectures may differ; the runner uses TCG.
+Use Rust and Cargo, `qemu-system-aarch64`, a stock ARM64 Linux Image with
+initramfs, serial and PSCI power-off support, and a **statically linked ARM64
+BusyBox**. Install `gzip` or `zstd` only for an Image with that compression.
+Host and guest architectures may differ; the runner uses TCG.
 
 ```sh
 python3 -m unittest discover -s tools/qemu_smoke
 cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -Isrc/include tools/qemu_smoke/api20_layout.c
 c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only -x c++ -Isrc/include tools/qemu_smoke/api20_layout.c
-python3 tools/qemu_smoke/qemu_smoke.py \
+cargo run --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --bin kasumi-stock-smoke -- \
   --kernel /path/to/arm64/Image --busybox /path/to/arm64/busybox \
   --log qemu-smoke.log
 ```
@@ -60,7 +61,11 @@ python3 tools/qemu_smoke/qemu_smoke.py \
 On GitHub Actions the workflow archives the guest serial output even on
 failure, when it was produced. The existing LKM packaging workflow is unchanged.
 
-The runner writes `qemu-smoke.json` by default. Each check is marked
+The stock runner assembles the fixture and analyzes the resulting log through
+its Rust library in the same process. The historical Python script remains an
+exec-only compatibility entry point (and exports two helpers for the separate
+harness); its old orchestration is retained only as a test oracle. The
+runner writes `qemu-smoke.json` by default. Each check is marked
 `passed`, `failed`, or `unmeasured`. The versioned report contains no host
 paths or raw serial text; that text remains in the separate log. The reported
 `qemu_wall_ms` is the host elapsed time for the entire guest run, including
@@ -104,10 +109,8 @@ than silently omitting commits.
 
 ### Stock serial analysis in Rust
 
-The stock Python harness orchestrates the fixture build and starts QEMU.
-Its serial-check and JSON generation now run in the independent
-`kasumi-qemu-serial` Rust executable. The harness finds it via Cargo
-(`--locked --offline`) or accepts a prebuilt local binary via `--serial-checker`.
+The native launcher uses the same Rust library as the independent
+`kasumi-qemu-serial` executable for stock serial analysis and health JSON.
 There is no runtime Python verdict fallback.
 
 The checker only opens the supplied regular serial log, caps it at 16 MiB,
@@ -125,11 +128,9 @@ KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-seria
 
 ### Stock fixture archive in Rust
 
-`kasumi-stock-initramfs` now owns construction of the stock fixture archive.
-The harness selects this Rust executable through Cargo (`--locked --offline`)
-or an explicit prebuilt path via `--initramfs-builder`. It uses no runtime
-Python archive fallback. The separate kernel and QEMU guest invocation are
-unchanged.
+The native launcher constructs the archive using the same Rust library as the
+standalone `kasumi-stock-initramfs` executable. There is no runtime Python
+archive fallback.
 
 The generator reads a regular ARM64 BusyBox file of up to 16 MiB and uses the
 existing ELF header check, which does not prove static linkage. It writes
@@ -144,4 +145,16 @@ cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml \
 KASUMI_STOCK_INITRAMFS_BIN="$PWD/tools/support_report/target/debug/kasumi-stock-initramfs" \
 KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
   python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_initramfs_cli.py'
+```
+
+
+### Test native orchestration without a guest
+
+```sh
+cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --bin kasumi-stock-smoke --bin kasumi-stock-initramfs --bin kasumi-qemu-serial
+KASUMI_STOCK_SMOKE_BIN="$PWD/tools/support_report/target/debug/kasumi-stock-smoke" \
+KASUMI_STOCK_INITRAMFS_BIN="$PWD/tools/support_report/target/debug/kasumi-stock-initramfs" \
+KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
+  python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_stock_launcher.py'
 ```

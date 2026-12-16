@@ -81,7 +81,7 @@ class RustSerialCliTests(unittest.TestCase):
         busybox, kernel, report = (self.root / name for name in ("busybox", "kernel", "result.json"))
         busybox.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\0")  # test-only ELF header
         kernel.write_bytes(b"mock")
-        args = [sys.executable, str(HERE / "qemu_smoke.py"), "--qemu", str(fake),
+        args = [sys.executable, str(HERE / "stock_launcher_oracle.py"), "--qemu", str(fake),
                 "--serial-checker", BIN, "--kernel", str(kernel), "--busybox", str(busybox),
                 "--log", str(self.log), "--report", str(report)]
         clean = subprocess.run(args, capture_output=True, timeout=6)

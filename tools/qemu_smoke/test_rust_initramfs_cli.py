@@ -84,7 +84,7 @@ print("KSN-SMOKE END")
         kernel = self.root / "kernel"
         kernel.write_bytes(b"mock")
         report = self.root / "report"
-        command = [sys.executable, str(HERE / "qemu_smoke.py"), "--qemu", str(fake),
+        command = [sys.executable, str(HERE / "stock_launcher_oracle.py"), "--qemu", str(fake),
                    "--serial-checker", SERIAL_BIN, "--initramfs-builder", INITRAMFS_BIN,
                    "--kernel", str(kernel), "--busybox", str(self.busybox),
                    "--log", str(self.root / "log"), "--report", str(report)]

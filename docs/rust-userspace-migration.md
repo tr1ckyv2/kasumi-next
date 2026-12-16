@@ -22,3 +22,9 @@ executable and is selected directly by the existing stock launcher. The old
 Python generator remains as a test oracle only. Gzip uses stored blocks; the
 decompressed fixed-fixture cpio stream is checked byte for byte. No actual
 guest boot, kernel build, or module validation was performed.
+
+The stock guest orchestration now runs in `kasumi-stock-smoke`, sharing the
+Rust stock archive and serial analysis directly. The compatibility Python
+command only execs the Rust binary; the previous Python runtime path is a
+test oracle. Raw, gzip and zstd inputs and timeouts are checked through a
+mock launcher. The separate non-stock harness and workflows are not changed.
