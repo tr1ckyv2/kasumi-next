@@ -9,3 +9,5 @@ Kernel hooks, concealment, detection evasion, spoofing, privileged control and e
 The former Python no-ZIP mode is now the standalone `kasumi-kmi-device-label` Rust CLI. The Python ZIP path and shared archive classification stay unchanged; the old no-ZIP classifier is retained only in the comparison test. See the [offline preflight guide](../tools/kmi_preflight/README.md#check-a-kernel-label-without-a-zip).
 
 The offline support summary now uses the Rust `kasumi-support-report` executable, replacing the Python entry point. Rust validates bounded existing JSON reports and emits an allow-listed summary; the Python implementation remains only as a test oracle. No archive access or live checks were added.
+
+The offline boot comparison now runs through the Rust `kasumi-boot-result` executable. It shares the existing Rust file-plan validator and semantic fingerprint, and still binds each observation to the SHA-256 of the exact plan bytes and caller-supplied boot ID. Missing observations remain unknown. Python remains only as a parity oracle; evidence collection and live device state are not part of this tool.

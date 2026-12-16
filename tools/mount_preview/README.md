@@ -2,8 +2,7 @@
 
 Compare declared **file** targets before submitting a module plan. This prototype
 reads only the supplied JSON. It never touches the target paths, checks live
-mounts, talks to the kernel, or changes module priority. It has no runtime
-dependencies beyond Python 3.
+mounts, talks to the kernel, or changes module priority. The supported preview and boot comparison commands run directly in Rust.
 
 ```json
 {
@@ -73,7 +72,8 @@ The check does not activate rules or start a build on its own.
 ## Compare planned targets with boot observations
 
 ```sh
-python3 tools/mount_preview/boot_result.py plan.json observations.json --boot-id boot-123 > boot-result.json
+tools/mount_preview/rust/target/release/kasumi-boot-result \
+  plan.json observations.json --boot-id boot-123 > boot-result.json
 ```
 
 Supply observations from a trusted QA capture, not from the declarations alone:
@@ -120,10 +120,11 @@ observation. Both fingerprints are local correlation values, not proof of
 authenticity, runtime compatibility or application. Do not include raw
 fingerprints or paths in public support summaries.
 
-The plan preview CLI is Rust. The Python parser remains as the test oracle and
-as a dependency of the separate, not-yet-migrated boot result command.
-The Rust CLI does not open declared target paths. It reads at most 1 MiB per
-plan and classifies filename characters using a pinned Unicode table.
+Both file-plan tools now run directly in Rust and share the plan parser,
+validation and semantic fingerprint. Python survives only as a test oracle.
+Neither command opens declared target paths. The two boot evidence inputs
+must be regular files; each is capped at 1 MiB. Filename characters are checked
+against a pinned Unicode table.
 
 The first build fetches the pinned [SHA-256 crate](https://github.com/cavemanloverboy/sha2-const-stable)
 and [Unicode category tables](https://github.com/yeslogic/unicode-general-category).
@@ -131,5 +132,6 @@ A cached checkout can build with `--offline`.
 
 ```sh
 KASUMI_MOUNT_PREVIEW_BIN="$PWD/tools/mount_preview/rust/target/release/kasumi-mount-preview" \
+KASUMI_BOOT_RESULT_BIN="$PWD/tools/mount_preview/rust/target/release/kasumi-boot-result" \
   python3 -m unittest discover -s tools/mount_preview
 ```

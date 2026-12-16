@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from boot_result import report
+from boot_result_oracle import report
 from preview_legacy import InvalidPlan
 
 
@@ -78,7 +78,7 @@ class BootResultTest(unittest.TestCase):
             for paths in ((pipe, evidence), (plan, pipe), (plan, root)):
                 with self.subTest(paths=paths):
                     run = subprocess.run(
-                        [sys.executable, str(Path(__file__).with_name("boot_result.py")),
+                        [sys.executable, str(Path(__file__).with_name("boot_result_oracle.py")),
                          *map(str, paths), "--boot-id", "boot-a"],
                         capture_output=True, text=True, timeout=3, check=False,
                     )
