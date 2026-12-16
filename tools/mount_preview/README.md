@@ -206,3 +206,8 @@ paired comparisons. For the 10,000-row deep preview, median whole-process
 time changed from 32.3 to 29.3 ms and from 37.0 to 31.9 ms. Tail timings
 varied between runs; the second run's peak RSS was 11,472 → 11,600 KiB.
 These are synthetic host measurements.
+
+When comparing two offline plans, the Rust reporter now walks their ordered
+conflict groups directly. It does not allocate a separate combined key set.
+Existing exact-target and file-ancestor groups, ordering, regression-only
+exit behavior and the `not_inspected` live-mount marker remain unchanged.

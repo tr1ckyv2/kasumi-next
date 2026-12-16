@@ -227,26 +227,30 @@ fn comparison(
     regressions: bool,
 ) -> (String, bool) {
     let old = conflict_groups(baseline);
-    let keys = old
-        .keys()
-        .chain(groups.keys())
-        .copied()
-        .collect::<BTreeSet<_>>();
     let mut new = Vec::new();
     let mut resolved = Vec::new();
     let mut changed = Vec::new();
     let mut unchanged = 0;
-    for key @ (kind, target) in keys {
-        match (old.get(&key), groups.get(&key)) {
-            (None, Some(_)) => new.push(descriptor(kind, target)),
-            (Some(_), None) => resolved.push(descriptor(kind, target)),
-            (Some(before), Some(after)) if before != after => {
-                changed.push(descriptor(kind, target))
+    // Both maps are sorted by (kind, target). Merge their iterators instead
+    // of allocating a union of keys and looking each key up again.
+    let mut following = groups.iter().peekable();
+    for (key @ (kind, target), before) in &old {
+        while matches!(following.peek(), Some((after_key, _)) if *after_key < key) {
+            let (&(kind, target), _) = following.next().expect("peeked group");
+            new.push(descriptor(kind, target));
+        }
+        if matches!(following.peek(), Some((after_key, _)) if *after_key == key) {
+            let (_, after) = following.next().expect("peeked matching group");
+            if before == after {
+                unchanged += 1;
+            } else {
+                changed.push(descriptor(kind, target));
             }
-            (Some(_), Some(_)) => unchanged += 1,
-            _ => (),
+        } else {
+            resolved.push(descriptor(kind, target));
         }
     }
+    new.extend(following.map(|(&(kind, target), _)| descriptor(kind, target)));
     let shared: usize = current
         .iter()
         .map(|(p, set)| {
