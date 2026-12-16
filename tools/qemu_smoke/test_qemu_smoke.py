@@ -1,6 +1,6 @@
 import unittest
 import gzip
-from qemu_smoke import FIXTURE, initramfs
+from initramfs_oracle import FIXTURE, initramfs
 from serial_oracle import MARKERS, health_report, verdict
 
 

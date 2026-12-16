@@ -104,7 +104,7 @@ than silently omitting commits.
 
 ### Stock serial analysis in Rust
 
-The stock harness still prepares the disposable fixture and starts QEMU.
+The stock Python harness orchestrates the fixture build and starts QEMU.
 Its serial-check and JSON generation now run in the independent
 `kasumi-qemu-serial` Rust executable. The harness finds it via Cargo
 (`--locked --offline`) or accepts a prebuilt local binary via `--serial-checker`.
@@ -121,4 +121,27 @@ To run the serial-parity and mocked stock-launcher tests without booting QEMU:
 cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml --bin kasumi-qemu-serial
 KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
   python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_serial_cli.py'
+```
+
+### Stock fixture archive in Rust
+
+`kasumi-stock-initramfs` now owns construction of the stock fixture archive.
+The harness selects this Rust executable through Cargo (`--locked --offline`)
+or an explicit prebuilt path via `--initramfs-builder`. It uses no runtime
+Python archive fallback. The separate kernel and QEMU guest invocation are
+unchanged.
+
+The generator reads a regular ARM64 BusyBox file of up to 16 MiB and uses the
+existing ELF header check, which does not prove static linkage. It writes
+deterministic gzip using stored DEFLATE blocks: the compressed bytes can be
+larger and differ from Python's, but the extracted `newc` cpio stream,
+headers, padding and fixture bytes match. The tool cannot read declared
+guest paths or produce a kernel/device result on its own.
+
+```sh
+cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --bin kasumi-stock-initramfs --bin kasumi-qemu-serial
+KASUMI_STOCK_INITRAMFS_BIN="$PWD/tools/support_report/target/debug/kasumi-stock-initramfs" \
+KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
+  python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_initramfs_cli.py'
 ```

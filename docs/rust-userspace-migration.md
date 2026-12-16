@@ -16,3 +16,9 @@ The stock ARM64 smoke harness delegates serial verdict and health JSON generatio
 directly to the Rust `kasumi-qemu-serial` executable. The stock test launcher
 and disposable fixture are unchanged; the previous parser is only a test
 oracle. No real guest or Android device run is needed for CLI parity fixtures.
+
+The stock fixture initramfs generator is now the Rust `kasumi-stock-initramfs`
+executable and is selected directly by the existing stock launcher. The old
+Python generator remains as a test oracle only. Gzip uses stored blocks; the
+decompressed fixed-fixture cpio stream is checked byte for byte. No actual
+guest boot, kernel build, or module validation was performed.
