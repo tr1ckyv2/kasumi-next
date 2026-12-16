@@ -288,3 +288,10 @@ This identifies `android16-6.12` and displays generation `7`. The final
 line explicitly says that no package check was requested and device load
 is unmeasured. The Python-free Cargo contract tests cover this example,
 the catalog families, and both JSON and text reports.
+
+The Python-free `catalog_contract` test covers the shared sorted/unique label
+rules, empty/duplicate/reordered lists, malformed inputs and size boundaries.
+It also exercises the Rust static audit against synthetic workflow and guide
+text without running a workflow. The Rust reader intentionally expects the
+checked-in catalog's canonical field order and unescaped ASCII labels; the
+Python package reader remains a general JSON reader.
