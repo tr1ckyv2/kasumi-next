@@ -255,3 +255,23 @@ inputs. `verify ... --trusted-build-record record.json` checks this evidence
 separately from the ZIP and signature. Matching means the supplied bytes match
 the signed claim; this does not independently prove the build occurred with
 those inputs or produce a record in CI. Existing schema 1 manifests still work.
+
+### Offline device label report, schema 2
+
+The Rust device-label CLI keeps its original JSON and text behavior by default
+(`--schema 1`). Use `--schema 2` to distinguish empty inputs
+(`missing_kernel_release` or `missing_architecture`), malformed release
+strings (`malformed_kernel_release`), and a numeric kernel version with
+no recognized Android KMI label (`no_recognized_kmi_label`). A vendor
+suffix does not establish whether a kernel is GKI. The existing QGKI,
+unsupported architecture, absent catalog entry and listed catalog entry
+results remain separate. Exit codes are unchanged: 0 for a catalog match,
+1 for other classified results, and 2 for invalid command-line use.
+
+Neither schema checks an installed package or tests a kernel module load.
+Generation compatibility and runtime load remain `unmeasured` even
+when the catalog contains the label. Python is not required:
+
+```sh
+cargo test --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml
+```

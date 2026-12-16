@@ -91,7 +91,40 @@ fn classify<'a>(release: &'a str, machine: &str, targets: &[&str]) -> Report<'a>
     }
 }
 
-fn print_report(report: &Report<'_>, text: bool) {
+fn classify_detailed<'a>(release: &'a str, machine: &str, targets: &[&str]) -> Report<'a> {
+    let mut report = classify(release, machine, targets);
+    let release = trim(release);
+    if release.is_empty() {
+        report.status = "missing_kernel_release";
+    } else if report.status == "unrecognized_kernel_release" {
+        let (version, suffix) = release
+            .split_once(['-', '+'])
+            .map_or((release, None), |(v, s)| (v, Some(s)));
+        let vendor_suffix = suffix.map_or(true, |s| {
+            !s.starts_with("android")
+                && !s.starts_with("qgki")
+                && suffix_ok(s)
+                && s.bytes().any(|b| b.is_ascii_alphanumeric())
+        });
+        if let Some(family) = family(version).filter(|_| vendor_suffix) {
+            report.family = Some(family);
+            report.status = "no_recognized_kmi_label";
+        } else {
+            report.status = "malformed_kernel_release";
+        }
+    }
+    if trim(machine).is_empty()
+        && matches!(
+            report.status,
+            "unsupported_architecture" | "no_recognized_kmi_label"
+        )
+    {
+        report.status = "missing_architecture";
+    }
+    report
+}
+
+fn print_report(report: &Report<'_>, text: bool, schema: u8) {
     let generation = report.generation.map(|n| n.to_string());
     if text {
         let status = match report.status {
@@ -105,17 +138,17 @@ fn print_report(report: &Report<'_>, text: bool) {
     } else {
         // Family, KMI and statuses come only from validated ASCII tokens.
         let quoted = |s: Option<&str>| s.map_or_else(|| "null".into(), |s| format!("\"{s}\""));
-        println!("{{\n  \"schema\": 1,\n  \"kind\": \"kasumi-kmi-device-label\",\n  \"kernel_kmi\": {},\n  \"kernel_generation\": {},\n  \"kernel_family\": {},\n  \"status\": \"{}\",\n  \"package_check\": \"not_requested\",\n  \"generation_compatibility\": \"unmeasured\",\n  \"runtime_load\": \"unmeasured\"\n}}",
+        println!("{{\n  \"schema\": {schema},\n  \"kind\": \"kasumi-kmi-device-label\",\n  \"kernel_kmi\": {},\n  \"kernel_generation\": {},\n  \"kernel_family\": {},\n  \"status\": \"{}\",\n  \"package_check\": \"not_requested\",\n  \"generation_compatibility\": \"unmeasured\",\n  \"runtime_load\": \"unmeasured\"\n}}",
             quoted(report.kmi.as_deref()), generation.as_deref().unwrap_or("null"),
             quoted(report.family), report.status);
     }
 }
 
-const USAGE: &str = "Usage: kasumi-kmi-device-label --kernel-release RELEASE --machine MACHINE [--format json|text]";
+const USAGE: &str = "Usage: kasumi-kmi-device-label --kernel-release RELEASE --machine MACHINE [--format json|text] [--schema 1|2]";
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
-    let (mut release, mut machine, mut format) = (None, None, None);
+    let (mut release, mut machine, mut format, mut schema) = (None, None, None, None);
     let invalid = || {
         eprintln!("{USAGE}");
         ExitCode::from(2)
@@ -135,6 +168,7 @@ fn main() -> ExitCode {
             "--kernel-release" => &mut release,
             "--machine" => &mut machine,
             "--format" => &mut format,
+            "--schema" => &mut schema,
             _ => return invalid(),
         };
         let value = supplied.or_else(|| {
@@ -158,8 +192,12 @@ fn main() -> ExitCode {
         eprintln!("Invalid local KMI target catalog.");
         return ExitCode::from(2);
     };
-    let report = classify(&release, &machine, &targets);
-    print_report(&report, output);
+    let (report, schema) = match schema.as_deref().unwrap_or("1") {
+        "1" => (classify(&release, &machine, &targets), 1),
+        "2" => (classify_detailed(&release, &machine, &targets), 2),
+        _ => return invalid(),
+    };
+    print_report(&report, output, schema);
     ExitCode::from(u8::from(report.status != "known_catalog_label"))
 }
 
