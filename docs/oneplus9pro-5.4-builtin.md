@@ -1,15 +1,20 @@
-# OnePlus 9 Pro (lemonade) Linux 5.4 built-in integration
+# OnePlus 9 Pro (lemonadep) Linux 5.4 built-in integration
 
 This branch adds built-in support for non-GKI kernels. The first target is
 OnePlus 9 Pro on Linux 5.4 (Sakura.MTX kernel tree).
 
 ## Confirm the Sakura base first
 
+The public [Sakura.MTX-24.0 Makefile](https://github.com/Madara273/Sakura.MTX-OP9-Pro/blob/Sakura.MTX-24.0/Makefile)
+identifies Linux 5.4.305. Its [Kconfig](https://github.com/Madara273/Sakura.MTX-OP9-Pro/blob/Sakura.MTX-24.0/arch/Kconfig)
+still lists a module dependency for Kprobes. The separately mentioned 6.12.87
+port is not this source tree and is not covered by the 5.4 test evidence.
+
 Do not assume the GitHub branch tip, the Telegram ZIP source, the device
 configuration, and the toolchain are the same. Record these before a test:
 
 - Sakura kernel repository commit and the ZIP source commit.
-- Exact device defconfig used for OnePlus 9 Pro (`lemonade`).
+- Exact device defconfig used for OnePlus 9 Pro (`lemonadep`).
 - Exact toolchain and build command.
 
 After `olddefconfig`, check the final build `.config`. The defconfig alone does
@@ -20,18 +25,18 @@ not prove that module support is off.
 Install only the minimal built-in driver. It prints one line at init and does
 not touch filesystems, Hosts, or KernelSU.
 
+Use the maintainer's exact defconfig, output directory and toolchain; prepare
+the final kernel configuration with `olddefconfig` before building an image.
+From this repository, verify that final configuration with:
+
 ```sh
-scripts/integrate-kernel-tree.sh --kernel /path/to/op9-kernel --smoke
-make ARCH=arm64 LLVM=1 O=../SAKURA_OUT sakura_defconfig
-make ARCH=arm64 LLVM=1 O=../SAKURA_OUT olddefconfig
-make ARCH=arm64 LLVM=1 O=../SAKURA_OUT -j$(nproc) Image
-grep -E '^(CONFIG_MODULES=|# CONFIG_MODULES is not set)' ../SAKURA_OUT/.config
-test -s ../SAKURA_OUT/arch/arm64/boot/Image
+sh smoke/check-config.sh /path/to/kernel-output/.config
 ```
 
-Expected final `.config` line: `# CONFIG_MODULES is not set`. Smoke mode does
-not change `CONFIG_MODULES` or `CONFIG_KPROBES`. If the final `.config` has
-`CONFIG_MODULES=y`, stop and clarify the Sakura base before flashing.
+The check requires arm64, the boot-only driver enabled, kernel modules
+explicitly off, and the full Kasumi core absent or disabled. It does not
+modify the configuration, require Kprobes, or check that an image was built.
+If it fails, stop before building or flashing.
 
 Keep a known-good boot image for rollback. Flash the smoke image and check:
 
