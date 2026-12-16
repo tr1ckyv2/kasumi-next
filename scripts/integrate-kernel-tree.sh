@@ -22,10 +22,9 @@ Usage: scripts/integrate-kernel-tree.sh --kernel <kernel-dir> [options]
   -h, --help           Show this help
 
 The default mode copies src/ to drivers/kasumi and enables the full built-in
-core with CONFIG_MODULES off. Linux 6.12 KPROBES already builds without module
-support. On Linux 5.4 the script applies scripts/kprobes-no-modules.patch.
-Use --smoke for the first boot test. Run the script again after updating
-Kasumi Next to refresh the sources.
+core with CONFIG_MODULES off. The kernel KPROBES must build without module
+support, as Linux 6.12 does. Use --smoke for the first boot test. Run the
+script again after updating Kasumi Next to refresh the sources.
 USAGE
 }
 
@@ -71,14 +70,18 @@ KERNEL_DIR="$(cd "$KERNEL_DIR" && pwd)"
 	exit 1
 }
 
-KPATCH_NEEDED=0
+KPROBES_NO_MODULES=1
 if awk '
 	/^config KPROBES$/ { in_kprobes = 1; next }
 	in_kprobes && /^config / { exit }
 	in_kprobes && /^[[:space:]]*depends on .*MODULES/ { found = 1 }
 	END { exit !found }
 ' "$KERNEL_DIR/arch/Kconfig"; then
-	KPATCH_NEEDED=1
+	KPROBES_NO_MODULES=0
+fi
+if [ "$SMOKE" -eq 0 ] && [ "$KPROBES_NO_MODULES" -eq 0 ]; then
+	echo "Kernel KPROBES depends on MODULES. Use a kernel with module-free KPROBES." >&2
+	exit 1
 fi
 
 if [ "$SMOKE" -eq 1 ]; then
@@ -99,10 +102,6 @@ CONFIG_KPROBES=y
 CONFIG_KALLSYMS=y
 CONFIG_KALLSYMS_ALL=y
 CONFIG_KASUMI_NEXT=y"
-	if [ "$KPATCH_NEEDED" -eq 1 ]; then
-		# Old trace_kprobe code uses module_mutex and struct module.
-		CONFIGS="$CONFIGS"$'\n# CONFIG_KPROBE_EVENTS is not set'
-	fi
 fi
 
 mkdir -p "$DEST"
@@ -113,40 +112,33 @@ mkdir -p "$DEST"
 		tar --null -cf - -T -
 ) | tar -C "$DEST" -xf -
 
-apply_kprobes_patch() {
-	local patch_file="$ROOT/scripts/kprobes-no-modules.patch"
+apply_kernel_fixes() {
+	local patch_file="$ROOT/scripts/sakura-6.12-nomodules.patch"
 
-	[ -f "$patch_file" ] || {
-		echo "KPROBES patch not found: $patch_file" >&2
-		exit 1
-	}
+	[ -f "$patch_file" ] || return 0
 	if git -C "$KERNEL_DIR" rev-parse --git-dir >/dev/null 2>&1; then
 		if git -C "$KERNEL_DIR" apply --reverse --check "$patch_file" 2>/dev/null; then
-			echo "KPROBES no-modules patch is already applied."
+			echo "Sakura 6.12 module-free kernel fixes are already applied."
 		elif git -C "$KERNEL_DIR" apply --check "$patch_file" 2>/dev/null; then
 			git -C "$KERNEL_DIR" apply "$patch_file"
-			echo "Applied KPROBES no-modules patch."
+			echo "Applied Sakura 6.12 module-free kernel fixes."
 		else
-			echo "KPROBES no-modules patch does not apply cleanly." >&2
-			exit 1
+			echo "Sakura 6.12 module-free kernel fixes do not apply cleanly; skipped." >&2
 		fi
 	else
 		if patch -d "$KERNEL_DIR" -p1 -R --dry-run -s < "$patch_file" >/dev/null 2>&1; then
-			echo "KPROBES no-modules patch is already applied."
+			echo "Sakura 6.12 module-free kernel fixes are already applied."
 		elif patch -d "$KERNEL_DIR" -p1 --dry-run -s < "$patch_file" >/dev/null 2>&1; then
 			patch -d "$KERNEL_DIR" -p1 -s < "$patch_file"
-			echo "Applied KPROBES no-modules patch."
+			echo "Applied Sakura 6.12 module-free kernel fixes."
 		else
-			echo "KPROBES no-modules patch does not apply cleanly." >&2
-			exit 1
+			echo "Sakura 6.12 module-free kernel fixes do not apply cleanly; skipped." >&2
 		fi
 	fi
 }
 
-if [ "$SMOKE" -eq 0 ] && [ "$KPATCH_NEEDED" -eq 1 ]; then
-	apply_kprobes_patch
-elif [ "$SMOKE" -eq 0 ]; then
-	echo "Kernel KPROBES already builds without MODULES; skipping patch."
+if [ "$SMOKE" -eq 0 ] && [ "$KPROBES_NO_MODULES" -eq 1 ]; then
+	apply_kernel_fixes
 fi
 
 if ! grep -q "$KCONFIG_LINE" "$KERNEL_DIR/drivers/Kconfig"; then
@@ -192,11 +184,7 @@ echo "Installed $([ "$SMOKE" -eq 1 ] && echo 'Kasumi Next boot smoke driver' || 
 if [ "$SMOKE" -eq 1 ]; then
 	echo "Smoke mode does not change CONFIG_MODULES or CONFIG_KPROBES."
 else
-	if [ "$KPATCH_NEEDED" -eq 1 ]; then
-		echo "Full mode keeps CONFIG_MODULES off and patches KPROBES to build without it."
-	else
-		echo "Full mode keeps CONFIG_MODULES off; kernel KPROBES already supports this."
-	fi
+	echo "Full mode keeps CONFIG_MODULES off; kernel KPROBES supports this."
 fi
 echo "Next steps:"
 echo "  make ARCH=arm64 LLVM=1 O=<out> <defconfig>"

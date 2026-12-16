@@ -22,13 +22,8 @@ static void kasumi_io_notify_source(const struct path *source, u32 mask)
 {
 	u32 event_mask = mask & KASUMI_IO_NOTIFY_MASK;
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 	fsnotify_parent(source->dentry, event_mask, source,
 		FSNOTIFY_EVENT_PATH);
-#else
-	/* Linux 5.4 dispatches parent and inode watchers through separate paths. */
-	fsnotify_path(d_inode(source->dentry), source, event_mask);
-#endif
 }
 
 
@@ -45,27 +40,16 @@ static typeof(fsnotify_add_mark) *kasumi_io_add_mark;
 static atomic_t kasumi_io_notify_marks = ATOMIC_INIT(0);
 static DECLARE_WAIT_QUEUE_HEAD(kasumi_io_notify_wait);
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 static int kasumi_io_notify_event(struct fsnotify_group *group, u32 mask,
 	const void *data, int data_type, struct inode *dir,
 	const struct qstr *name, u32 cookie, struct fsnotify_iter_info *iterator)
-#else
-static int kasumi_io_notify_event(struct fsnotify_group *group,
-	struct inode *inode, u32 mask, const void *data, int data_type,
-	const struct qstr *name, u32 cookie,
-	struct fsnotify_iter_info *iterator)
-#endif
 {
 	struct fsnotify_mark *mark = fsnotify_iter_inode_mark(iterator);
 	struct kasumi_io_notify *relay;
 
 	(void)group;
 	(void)data;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 	(void)dir;
-#else
-	(void)inode;
-#endif
 	(void)name;
 	(void)cookie;
 	/* Metadata operations can also emit MODIFY with INODE/DENTRY data after

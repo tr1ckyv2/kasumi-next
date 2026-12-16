@@ -72,19 +72,11 @@ static bool kasumi_fop_override_stopped;
 
 KASUMI_NOCFI static int kasumi_shadow_iterate_shared(struct file *file,
 						 struct dir_context *ctx);
-#ifdef KASUMI_HAS_ITERATE_FOP
-static int KASUMI_NOCFI kasumi_shadow_iterate(struct file *file,
-					      struct dir_context *ctx);
-#endif
 
 static bool kasumi_fop_is_shadow(const struct file_operations *ops)
 {
 	if (!ops)
 		return false;
-#ifdef KASUMI_HAS_ITERATE_FOP
-	if (ops->iterate == kasumi_shadow_iterate)
-		return true;
-#endif
 	return ops->iterate_shared == kasumi_shadow_iterate_shared;
 }
 
@@ -646,10 +638,6 @@ kasumi_fop_template_alloc(const struct file_operations *orig)
 		template->shadow_fop.show_fdinfo = kasumi_shadow_show_fdinfo;
 	if (orig->fadvise)
 		template->shadow_fop.fadvise = kasumi_shadow_fadvise;
-#ifdef KASUMI_HAS_ITERATE_FOP
-	if (orig->iterate)
-		template->shadow_fop.iterate = kasumi_shadow_iterate;
-#endif
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 5, 0)
 	if (orig->sendpage)
 		template->shadow_fop.sendpage = kasumi_shadow_sendpage;
@@ -700,7 +688,7 @@ kasumi_fop_installed_table(const struct kasumi_fop_meta *m)
 }
 
 static int KASUMI_NOCFI kasumi_fop_iterate(struct file *file,
-					   struct dir_context *ctx, bool shared)
+					   struct dir_context *ctx)
 {
 	struct kasumi_fop_template *template;
 	struct kasumi_fop_meta *m;
@@ -718,10 +706,6 @@ static int KASUMI_NOCFI kasumi_fop_iterate(struct file *file,
 		return -ENOTDIR;
 	template = container_of(fop, struct kasumi_fop_template, shadow_fop);
 	iterate = template->orig_fop->iterate_shared;
-#ifdef KASUMI_HAS_ITERATE_FOP
-	if (!shared)
-		iterate = template->orig_fop->iterate;
-#endif
 	if (!iterate)
 		return -ENOTDIR;
 
@@ -763,16 +747,8 @@ out:
 KASUMI_NOCFI static int kasumi_shadow_iterate_shared(struct file *file,
 						     struct dir_context *ctx)
 {
-	return kasumi_fop_iterate(file, ctx, true);
+	return kasumi_fop_iterate(file, ctx);
 }
-
-#ifdef KASUMI_HAS_ITERATE_FOP
-static int KASUMI_NOCFI kasumi_shadow_iterate(struct file *file,
-					      struct dir_context *ctx)
-{
-	return kasumi_fop_iterate(file, ctx, false);
-}
-#endif
 
 bool kasumi_fop_file_is_shadowed(const struct file *file)
 {

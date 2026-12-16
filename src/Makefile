@@ -81,12 +81,6 @@ kasumi_next_lkm-objs := \
 
 kasumi_next_lkm-$(CONFIG_ARM64) += hooks/arm64/kasumi_patch_memory.o
 
-# Linux 5.8 removed fops->iterate; some vendor trees removed it back to 5.4.
-kasumi-legacy-iterate := $(shell grep -c '\*iterate[^_]' $(srctree)/include/linux/fs.h)
-ifneq ($(kasumi-legacy-iterate),0)
-ccflags-y += -DKASUMI_HAS_ITERATE_FOP
-endif
-
 ccflags-y += -gz=none
 # Keep native rwsem inlines without requiring newer Android tracing helpers.
 kasumi-rwsem-starttime-decl := $(shell sed -n '/^void _trace_android_vh_record_pcpu_rwsem_starttime/{:a; /;/!{N;ba};p;}' $(srctree)/include/linux/percpu-rwsem.h)

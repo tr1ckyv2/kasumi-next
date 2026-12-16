@@ -220,8 +220,8 @@ make -C /path/to/kernel ARCH=arm64 M=$(pwd)/src modules
 ### Built-in build for non-GKI kernels (Sakura Beyond 6.12)
 
 This branch adds an experimental in-tree built-in path for the OnePlus 9 Pro
-(`Sakura.MTX-OP9-Pro`, branch `sakura-beyond`, Linux 6.12). The Linux 5.4
-integration lives on `feat/op9-5.4-builtin`. It is **not** a finished port yet.
+(`Sakura.MTX-OP9-Pro`, branch `sakura-beyond`, Linux 6.12). It is **not** a
+finished port yet.
 
 Before any device test, confirm the exact Sakura base: kernel repository
 commit, device defconfig, toolchain, and whether the ZIP source commit matches
@@ -270,10 +270,12 @@ To remove smoke mode, revert `drivers/Kconfig`, `drivers/Makefile`, and
 
 The default mode copies `src/` to `drivers/kasumi` and enables
 `CONFIG_KASUMI_NEXT=y`. It keeps `CONFIG_MODULES` off and enables
-`CONFIG_KPROBES=y`, `CONFIG_KALLSYMS=y`, and `CONFIG_KALLSYMS_ALL=y`. On
-Linux 6.12 it leaves `CONFIG_KPROBE_EVENTS` at the kernel default. On Linux
-5.4 it also applies `scripts/kprobes-no-modules.patch` and disables
-`CONFIG_KPROBE_EVENTS`.
+`CONFIG_KPROBES=y`, `CONFIG_KALLSYMS=y`, and `CONFIG_KALLSYMS_ALL=y`. It
+leaves `CONFIG_KPROBE_EVENTS` at the kernel default. The kernel KPROBES must
+already build without module support, as Linux 6.12 does. The script also
+applies `scripts/sakura-6.12-nomodules.patch` to guard Sakura 6.12 vendor
+drivers (Gunyah, QTI minidump, debug-kinfo) that otherwise use module
+internals with `CONFIG_MODULES` off.
 
 ```bash
 scripts/integrate-kernel-tree.sh --kernel /path/to/Sakura.MTX-OP9-Pro
@@ -285,7 +287,7 @@ boots, or Kagami connects. No-LKM packaging in Kagami is not part of this
 branch yet.
 
 See [docs/oneplus9pro-6.12-builtin.md](./docs/oneplus9pro-6.12-builtin.md) for
-the 6.12 notes. The 5.4 notes are on the `feat/op9-5.4-builtin` branch.
+the 6.12 notes.
 
 ## Load and Module Parameters
 

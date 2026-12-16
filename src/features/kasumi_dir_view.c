@@ -627,16 +627,9 @@ static int KASUMI_NOCFI kasumi_dir_source_iterate(
     struct kasumi_dir_state *state, struct file *file, struct dir_context *ctx)
 {
 	struct inode *inode = file_inode(file);
-#ifdef KASUMI_HAS_ITERATE_FOP
-	bool shared = file->f_op->iterate_shared != NULL;
-#endif
 	int ret;
 
-#ifdef KASUMI_HAS_ITERATE_FOP
-	if (!shared && !file->f_op->iterate)
-#else
 	if (!file->f_op->iterate_shared)
-#endif
 		return -ENOTDIR;
 	if (!kasumi_security_file_permission)
 		return -EOPNOTSUPP;
@@ -649,12 +642,7 @@ static int KASUMI_NOCFI kasumi_dir_source_iterate(
 	if (ret)
 		return ret;
 #endif
-#ifdef KASUMI_HAS_ITERATE_FOP
-	if (!shared)
-		ret = down_write_killable(&inode->i_rwsem);
-	else
-#endif
-		ret = down_read_killable(&inode->i_rwsem);
+	ret = down_read_killable(&inode->i_rwsem);
 	if (ret)
 		return ret;
 	ret = -ENOENT;
@@ -664,22 +652,12 @@ static int KASUMI_NOCFI kasumi_dir_source_iterate(
 		/* Reentry on this backing file already holds its inode lock. */
 		state->locked_source = file;
 		ctx->pos = file->f_pos;
-#ifdef KASUMI_HAS_ITERATE_FOP
-		if (!shared)
-			ret = file->f_op->iterate(file, ctx);
-		else
-#endif
-			ret = file->f_op->iterate_shared(file, ctx);
+		ret = file->f_op->iterate_shared(file, ctx);
 		state->locked_source = outer_source;
 		file->f_pos = ctx->pos;
 		file_accessed(file);
 	}
-#ifdef KASUMI_HAS_ITERATE_FOP
-	if (!shared)
-		inode_unlock(inode);
-	else
-#endif
-		inode_unlock_shared(inode);
+	inode_unlock_shared(inode);
 	return ret;
 }
 

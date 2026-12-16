@@ -1,8 +1,7 @@
 # OnePlus 9 Pro (lemonadep) Linux 6.12 built-in integration
 
 This branch adds built-in support for the OnePlus 9 Pro on the
-`Sakura.MTX-OP9-Pro` branch `sakura-beyond` (Linux 6.12). The Linux 5.4
-integration is on `feat/op9-5.4-builtin`.
+`Sakura.MTX-OP9-Pro` branch `sakura-beyond` (Linux 6.12).
 
 ## Confirm the Sakura base first
 
@@ -20,9 +19,13 @@ not prove that module support is off.
 
 Linux 6.12 `KPROBES` no longer depends on `MODULES`. It selects `EXECMEM` for
 executable allocations, and `kernel/kprobes.c` and `kernel/trace/trace_kprobe.c`
-already guard module-only code with `CONFIG_MODULES`. No kprobes patch is
-needed on this tree. The integration script detects this and skips the Linux
-5.4 patch.
+already guard module-only code with `CONFIG_MODULES`. The integration script
+checks this and stops if a tree still makes `KPROBES` depend on `MODULES`.
+
+Some Sakura 6.12 vendor drivers still use module internals without a
+`CONFIG_MODULES` guard: Gunyah `vm_mgr.c`, the QTI minidump log, and
+debug-kinfo. The script applies `scripts/sakura-6.12-nomodules.patch` to
+guard those paths when `CONFIG_MODULES` is off.
 
 ## Trial 1: built-in smoke driver with module support off
 

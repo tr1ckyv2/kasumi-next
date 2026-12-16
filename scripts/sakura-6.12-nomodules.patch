@@ -1,0 +1,72 @@
+diff --git a/drivers/android/debug_kinfo.c b/drivers/android/debug_kinfo.c
+index 56b8cbc60..7e9be2497 100644
+--- a/drivers/android/debug_kinfo.c
++++ b/drivers/android/debug_kinfo.c
+@@ -157,8 +157,13 @@ static int debug_kinfo_probe(struct platform_device *pdev)
+ 	info->swapper_pg_dir_pa = (u64)__pa_symbol(swapper_pg_dir);
+ 	strscpy(info->last_uts_release, init_utsname()->release, sizeof(info->last_uts_release));
+ 	info->enabled_modules_tree_lookup = IS_ENABLED(CONFIG_MODULES_TREE_LOOKUP);
++#ifdef CONFIG_MODULES
+ 	info->mod_mem_offset = offsetof(struct module, mem);
+ 	info->mod_kallsyms_offset = offsetof(struct module, kallsyms);
++#else
++	info->mod_mem_offset = 0;
++	info->mod_kallsyms_offset = 0;
++#endif
+ 
+ 	update_kernel_all_info(all_info);
+ 
+diff --git a/drivers/soc/qti/qcom/minidump_log.c b/drivers/soc/qti/qcom/minidump_log.c
+index 99dc0c4d6..e930e17b3 100644
+--- a/drivers/soc/qti/qcom/minidump_log.c
++++ b/drivers/soc/qti/qcom/minidump_log.c
+@@ -1340,6 +1340,7 @@ static void md_register_panic_data(void)
+ #endif
+ }
+ 
++#ifdef CONFIG_MODULES
+ static int register_vmap_mem(const char *name, void *virual_addr, size_t dump_len)
+ {
+ 	int to_dump;
+@@ -1459,6 +1460,7 @@ static void md_register_module_data(void)
+ 	}
+ 	preempt_enable();
+ }
++#endif /* CONFIG_MODULES */
+ #endif /* CONFIG_QCOM_MINIDUMP_PANIC_DUMP */
+ 
+ struct freq_log {
+@@ -1637,7 +1639,9 @@ int msm_minidump_log_init(void)
+ #endif
+ 	register_cpufreq_log();
+ #ifdef CONFIG_QCOM_MINIDUMP_PANIC_DUMP
++#ifdef CONFIG_MODULES
+ 	md_register_module_data();
++#endif
+ 	md_register_panic_data();
+ 	atomic_notifier_chain_register(&panic_notifier_list, &md_panic_blk);
+ #ifdef CONFIG_QCOM_MINIDUMP_PANIC_CPU_CONTEXT
+diff --git a/drivers/virt/gunyah/vm_mgr.c b/drivers/virt/gunyah/vm_mgr.c
+index 9b62fd8ea..7eeaa84de 100644
+--- a/drivers/virt/gunyah/vm_mgr.c
++++ b/drivers/virt/gunyah/vm_mgr.c
+@@ -67,7 +67,9 @@ EXPORT_SYMBOL_GPL(gunyah_auth_vm_mgr_register);
+ void gunyah_auth_vm_mgr_unregister(struct gunyah_auth_vm_mgr *auth_vm)
+ {
+ 	/* Expecting unregister to only come when unloading a module */
++#ifdef CONFIG_MODULES
+ 	WARN_ON(auth_vm->mod && module_refcount(auth_vm->mod));
++#endif
+ 	xa_erase(&gunyah_auth_vm_mgr, auth_vm->type);
+ }
+ EXPORT_SYMBOL_GPL(gunyah_auth_vm_mgr_unregister);
+@@ -393,7 +395,9 @@ EXPORT_SYMBOL_GPL(gunyah_vm_function_register);
+ void gunyah_vm_function_unregister(struct gunyah_vm_function *fn)
+ {
+ 	/* Expecting unregister to only come when unloading a module */
++#ifdef CONFIG_MODULES
+ 	WARN_ON(fn->mod && module_refcount(fn->mod));
++#endif
+ 	xa_erase(&gunyah_vm_functions, fn->type);
+ }
+ EXPORT_SYMBOL_GPL(gunyah_vm_function_unregister);

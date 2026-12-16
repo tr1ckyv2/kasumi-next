@@ -1157,12 +1157,7 @@ bool kasumi_live_rules_quiesce(void)
 		kasumi_hide_events_stop(&scope->events);
 	if (!live_workqueue)
 		return true;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 	cancel_work(&live_work);
-#else
-	/* cancel_work() is not available before 5.10 in this tree. */
-	cancel_work_sync(&live_work);
-#endif
 	return !work_busy(&live_work);
 }
 
