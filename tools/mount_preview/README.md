@@ -135,3 +135,24 @@ KASUMI_MOUNT_PREVIEW_BIN="$PWD/tools/mount_preview/rust/target/release/kasumi-mo
 KASUMI_BOOT_RESULT_BIN="$PWD/tools/mount_preview/rust/target/release/kasumi-boot-result" \
   python3 -m unittest discover -s tools/mount_preview
 ```
+
+### Reproduce the offline plan benchmark
+
+Build release binaries, then compare whole-process runtimes for 1,000,
+5,000 and 10,000 synthetic declarations:
+
+```sh
+cargo build --locked --offline --release --manifest-path tools/mount_preview/rust/Cargo.toml
+python3 tools/mount_preview/bench_offline.py \
+  --rust-bin-dir tools/mount_preview/rust/target/release --trials 11
+```
+
+The benchmark executes the actual preview and boot-result CLIs. Their JSON
+and exit status must match the Python test oracles on every trial. Add
+`--previous-rust-bin-dir` with release binaries built from the earlier
+revision to require byte-identical reports against the previous Rust
+engine and report its timing separately. It reverses execution order every
+other trial; reported medians include process startup, validation and output
+capture. Fixtures are generated locally, including conflict/ancestor groups,
+escaped Unicode names, and known or missing boot observations. No RSS,
+device performance, guest runtime or actual mounts are measured.

@@ -52,38 +52,45 @@ pub fn parse(raw: &[u8]) -> Result<Plan> {
     if raw.len() > BYTES {
         return Err("plan exceeds 1 MiB");
     }
-    let value = json::parse(raw).map_err(|_| "invalid UTF-8 JSON plan")?;
-    let plan = value
-        .object()
-        .map_err(|_| "expected schema 1 and an operations array")?;
+    let Value::Object(mut plan) = json::parse(raw).map_err(|_| "invalid UTF-8 JSON plan")? else {
+        return Err("expected schema 1 and an operations array");
+    };
     if plan.len() != 2 || !matches!(plan.get("schema"), Some(Value::Integer(1))) {
         return Err("expected schema 1 and an operations array");
     }
-    let ops = plan
-        .get("operations")
-        .and_then(|v| v.array().ok())
-        .ok_or("expected schema 1 and an operations array")?;
+    let Some(Value::Array(ops)) = plan.remove("operations") else {
+        return Err("expected schema 1 and an operations array");
+    };
     if ops.len() > OPS {
         return Err("too many operations");
     }
     let mut targets = Plan::new();
     for row in ops {
-        let fields = row.object().map_err(|_| "expected module and target")?;
+        let Value::Object(fields) = row else {
+            return Err("expected module and target");
+        };
         if fields.len() != 2 {
             return Err("expected module and target");
         }
-        let text = |key| fields.get(key).and_then(|v| v.string().ok());
-        let module = text("module")
-            .filter(|s| validate_module(s))
-            .ok_or("invalid module ID")?;
-        let target = text("target")
-            .filter(|s| validate_target(s))
-            .ok_or("invalid absolute file target")?;
-        if !targets
-            .entry(target.to_owned())
-            .or_default()
-            .insert(module.to_owned())
-        {
+        // Reuse the parser's owned declarations rather than allocating a
+        // second copy of every module and target (including escaped strings).
+        let mut fields = fields.into_iter();
+        let module = match fields.next() {
+            Some((key, Value::String(s))) if key == "module" && validate_module(&s) => s,
+            _ => {
+                if let Some((key, Value::String(s))) = fields.next() {
+                    if key == "module" && validate_module(&s) {
+                        return Err("invalid absolute file target");
+                    }
+                }
+                return Err("invalid module ID");
+            }
+        };
+        let target = match fields.next() {
+            Some((key, Value::String(s))) if key == "target" && validate_target(&s) => s,
+            _ => return Err("invalid absolute file target"),
+        };
+        if !targets.entry(target).or_default().insert(module) {
             return Err("repeated module and target");
         }
     }

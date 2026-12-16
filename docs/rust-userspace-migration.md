@@ -28,3 +28,10 @@ Rust stock archive and serial analysis directly. The compatibility Python
 command only execs the Rust binary; the previous Python runtime path is a
 test oracle. Raw, gzip and zstd inputs and timeouts are checked through a
 mock launcher. The separate non-stock harness and workflows are not changed.
+
+The offline plan parser now moves its decoded module and target strings into
+the final plan rather than allocating and copying them again (roadmap #61).
+The deterministic CLI benchmark exercises 1k/5k/10k declarations against both
+Python test oracles and optionally the previous Rust binaries (roadmap #64,
+plan preview and boot result only). No runtime or Android performance
+guarantees follow from these synthetic whole-process measurements.
