@@ -35,7 +35,8 @@ jobs:
             --busybox "$(command -v busybox)" --log qemu-smoke.log
       - name: Summarize guest wall time
         run: |
-          python3 tools/qemu_smoke/summarize_timings.py --label ubuntu-24.04-arm-stock-tcg \
+          cargo run --locked --offline --manifest-path tools/support_report/Cargo.toml \
+            --bin kasumi-qemu-timing -- --label ubuntu-24.04-arm-stock-tcg \
             --output qemu-timings.json qemu-smoke.json
       - name: Save serial output and health report
         if: always()

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![forbid(unsafe_code)]
-mod json;
 
-use json::{Object, Result, Value};
+use kasumi_support_report::json::{self, Object, Result, Value};
 use std::{
     collections::BTreeMap, env, ffi::OsString, fmt::Write, fs, io::Read, path::Path,
     process::ExitCode,

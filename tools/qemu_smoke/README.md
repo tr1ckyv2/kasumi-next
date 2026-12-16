@@ -73,8 +73,14 @@ Group reports from the same host type, stock kernel, QEMU version and VM setting
 The label documents the group; the tool cannot verify those conditions.
 
 ```sh
-python3 tools/qemu_smoke/summarize_timings.py --label arm64-stock-ubuntu runs/*/qemu-smoke.json
+cargo run --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --bin kasumi-qemu-timing -- --label arm64-stock-ubuntu runs/*/qemu-smoke.json
 ```
+
+The Rust timing CLI is the same entry point used by the stock guest workflow.
+It only reads existing stock-guest JSON (up to 1,024 reports, 64 KiB each);
+it does not start QEMU or load a module. The Python code is a test oracle.
+
 
 p50 is the median successful wall time. p95 uses the nearest rank and stays
 unreported until there are at least 20 successful samples. Failed runs are
