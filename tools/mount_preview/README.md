@@ -164,3 +164,8 @@ The Cargo integration test `exact_binding` validates the raw and semantic
 digest contract without Python. It checks reordered fields and rows, escaped
 Unicode, an actual declaration change, exact-plan acceptance, and rejection of
 observations from different plan bytes or a different boot.
+
+The Python-free Cargo integration test `input_bounds` exercises both
+existing CLI entry points with exact byte boundaries, invalid UTF-8 and
+Unicode escapes, duplicate JSON keys, excessive nesting, and path and
+operation limits. These tests do not change accepted inputs or exit codes.
