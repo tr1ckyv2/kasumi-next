@@ -119,14 +119,24 @@ Neither format implies that a device can load the module.
 ## Keep the target lists in sync
 
 ```sh
-python3 tools/kmi_preflight/matrix_consistency.py
+cargo run --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml \
+  --bin kasumi-kmi-audit -- --root .
 ```
 
 This read-only check compares the static KMI build matrix, package preflight
 labels, and compatibility guide. Exit **1** flags drift and names which lists
 are missing targets; exit **2** flags an unreadable or malformed source.
-The existing offline preflight unit-test discovery includes the same check.
+Run it from the repository root, or select a local checkout with `--root`.
+The Python comparison implementation is test-only.
 It does not run a build or establish kernel compatibility.
+
+To test the Rust audit CLI against the previous implementation and drift/error
+fixtures:
+```sh
+cargo build --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml
+python3 tools/kmi_preflight/test_rust_matrix_cli.py \
+  tools/kmi_preflight/device_label/target/debug/kasumi-kmi-audit
+```
 
 ## Check a kernel label without a ZIP
 
@@ -214,7 +224,7 @@ from both is not a regression, but still causes the strict check to return 1.
 None of these checks establishes device runtime compatibility.
 
 Edit the canonical target list in `kmi_targets.json` before changing the
-published catalog. Use `matrix_consistency.py --emit workflow` or
+published catalog. Append `--emit workflow` or
 `--emit guide` to produce checked snippets; run the unqualified command to
 audit that the two checked-in definitions match. It does not edit a workflow
 or trigger a build.
