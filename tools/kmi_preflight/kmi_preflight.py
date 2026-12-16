@@ -57,7 +57,7 @@ def is_arm64_module(info, header):
 
 
 def member_name(target):
-    return f"lkm/{target}_arm64_kasumi_lkm.ko"
+    return f"lkm/{target}_arm64_kasumi_next_lkm.ko"
 
 
 def inspect_member(archive, matches, verify_crc=False):

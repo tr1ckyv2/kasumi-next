@@ -1,8 +1,8 @@
 # Kasumi Next
 
-Kasumi Next 是一个面向 Android GKI/Linux 的外置内核模块（LKM，产物为 `kasumi_lkm.ko`），用于 root/SU 环境下的路径控制。
+Kasumi Next 是一个面向 Android GKI/Linux 的外置内核模块（LKM，产物为 `kasumi_next_lkm.ko`），用于 root/SU 环境下的路径控制。
 
-它通过仅 root 可用的“匿名 fd + `ioctl`”控制面提供路径重定向、隐藏、目录合并/注入，以及按作用域生成的 proc/mount 视图。Kasumi Next 延续了 Kasumi 项目（前身为 HymoFS）。用户态接口现称 **Kasumi Next / KSMN API**。ABI 仍兼容 API 19，现有 `KSM_*` 标识符及 `kasumi_lkm.ko` 文件名保持不变。
+它通过仅 root 可用的“匿名 fd + `ioctl`”控制面提供路径重定向、隐藏、目录合并/注入，以及按作用域生成的 proc/mount 视图。Kasumi Next 延续了 Kasumi 项目（前身为 HymoFS）。用户态接口现称 **Kasumi Next / KSMN API**。私有 ABI 为 API 20，并使用独立的模块名、ioctl magic 和 reboot magic，避免与上游 Kasumi 混用。
 
 English version: [README.md](./README.md)
 
@@ -13,17 +13,25 @@ English version: [README.md](./README.md)
 - 仓库形态：LKM，不是 in-tree 内核补丁
 - 内核实现：`src/`
 - 用户态 ABI：`src/include/kasumi_uapi.h`
-- 当前协议：`KSM_PROTOCOL_VERSION = 19`
+- 当前协议：`KSM_PROTOCOL_VERSION = 20`
 
-用户态与内核必须严格匹配 API 19；不支持 API 18 或未来版本，也不提供降级路径。所有 ioctl 均沿用固定的 `'S'` magic；客户端通过 `KSM_IOC_GET_VERSION` 检查版本，不匹配时停止操作。
+用户态与内核必须严格匹配 API 20；不支持旧版或未来版本，也不提供降级路径。所有 ioctl 使用私有 `0xA7` magic；客户端通过 `KSM_IOC_GET_VERSION` 检查版本，不匹配时停止操作。
 - 路径视图：由 VFS lookup/vnode 提供，不再包含 syscall table dispatcher 或 `sys_enter` redirect 引擎
 - 控制入口：root-only `reboot` GET_FD 命令，后续操作全部通过 fd ioctl 完成
 
 ## 与上游 Kasumi 的差异
 
 Kasumi Next 基于上游 Kasumi（`Rouyashiki/Kasumi`，commit `56d4c79`）。
-本项目保留原有 `KSM_*` 标识符和 API 19 兼容性。
+本项目保留原有 `KSM_*` 标识符，但使用 API 20 及独立的模块、ioctl 和 reboot 标识，避免与上游 `kasumi_lkm` 混用。
 本 fork 增加以下变更和扩展：
+
+### 独立模块与控制标识
+
+- 模块产物与名称：`kasumi_next_lkm.ko`（上游为 `kasumi_lkm.ko`）。
+- ioctl 类型：`0xA7`（上游为 `'S'`）。
+- reboot GET_FD magic：`"KSN2"` 与 `"NEXT"`，命令为 `"NXFD"`。
+- 协议：API 20。
+- 模块守卫会在 Kasumi Next 活跃时拒绝加载 `kasumi_lkm`，并在 `kasumi_lkm` 已加载时拒绝初始化。
 
 ### 隐藏与规避子系统
 
@@ -73,7 +81,7 @@ property/uname/cmdline、d_path 和 whiteout 模块提供控制规则和策略�
 - `tools/support_report/`：根据包和 QEMU 报告生成有界、可复制的支持摘要。
 - `tools/offline_checks.py`：运行所有离线工具测试套件。
 - `.github/workflows/arm64-guest-smoke.yml`：手动 ARM64 客户机冒烟工作流。
-- API 19 结果布局编译检查，以及每个新工具的测试。
+- API 20 结果布局编译检查，以及每个新工具的测试。
 - 品牌：项目名为 Kasumi Next，内核日志使用 `Kasumi Next:` 前缀，
   协议头保留原始 `Kasumi` 文本。
 
@@ -81,9 +89,9 @@ property/uname/cmdline、d_path 和 whiteout 模块提供控制规则和策略�
 每个包和 QEMU 检查能证明什么见
 [docs/compatibility-evidence.md](./docs/compatibility-evidence.md)。
 
-## API 19 事务
+## API 20 事务
 
-API 19 通过一个 generation 发布路径规则、设置、独立版 policy、maps 与 kstat 规则。每个事务绑定独立打开的控制 file，staging、commit 和故障恢复都使用同一个 FD。
+API 20 通过一个 generation 发布路径规则、设置、独立版 policy、maps 与 kstat 规则。每个事务绑定独立打开的控制 file，staging、commit 和故障恢复都使用同一个 FD。
 
 1. 查询 `KSM_IOC_GET_CAPABILITIES` 与可选 feature mask。
 2. 调用 `KSM_IOC_BEGIN_TRANSACTION`，填写期望的 `expected_generation`，零表示捕获当前代际。commit 遇到代际变化会返回 `EAGAIN`，控制器需先 abort 暂存事务，或关闭其 file 并重新打开控制 file，再重新 begin 并暂存内容。
@@ -111,7 +119,7 @@ mount 投影使用被观察进程自己的 namespace 与 root。共享缓存保�
 
 file_operations 变体按源对象的 read、write、iterator 能力与内核版本对应的 flags 白名单选择。NOWAIT 在源文件系统冻结竞争时返回 `EAGAIN`。buffered 异步读采用 io_uring worker 回退，显式 `IOCB_WAITQ` 请求返回 `EAGAIN`，尚未支持的 metadata 请求返回 `EOPNOTSUPP`。
 
-Kagami 与集成 ksud 配置支持非空 `kasumi_kstat_rules`。64 位字段使用十进制字符串保存，以保证 JSON 往返精度。选中的零值和显式设备通配掩码遵循 API 19 语义。启用非空 kstat 配置需要 API 19 的 kstat 能力。
+Kagami 与集成 ksud 配置支持非空 `kasumi_kstat_rules`。64 位字段使用十进制字符串保存，以保证 JSON 往返精度。选中的零值和显式设备通配掩码遵循 API 20 语义。启用非空 kstat 配置需要 API 20 的 kstat 能力。
 
 ## 防冲突保护
 
@@ -182,13 +190,13 @@ make -C /path/to/kernel ARCH=arm64 M=$(pwd)/src modules
 ## 加载与模块参数
 
 ```sh
-insmod kasumi_lkm.ko
+insmod kasumi_next_lkm.ko
 ```
 
 如果内核未导出所需符号，且已安装的 KernelSU 实现支持模块加载，也可以使用：
 
 ```sh
-ksud insmod kasumi_lkm.ko
+ksud insmod kasumi_next_lkm.ko
 ```
 
 常用参数：
@@ -250,7 +258,7 @@ if (ioctl(fd, KSM_IOC_GET_FEATURES, &features) < 0) {
 
 请求可选能力前必须检查 feature mask，尤其是 `KSM_FEATURE_QUIESCE` 与 `KSM_FEATURE_MOUNT_HIDE`。
 
-### 3. API 19 事务配置
+### 3. API 20 事务配置
 
 1. 获取独立控制 FD，确认协议严格等于 `KSM_PROTOCOL_VERSION`。
 2. 查询 `KSM_IOC_GET_CAPABILITIES`，验证所需能力及事务容量。
@@ -258,7 +266,7 @@ if (ioctl(fd, KSM_IOC_GET_FEATURES, &features) < 0) {
 4. 使用 `KSM_IOC_STAGE_TRANSACTION` 和 `KSM_IOC_STAGE_CONFIGURATION` 暂存规则及配置。
 5. 使用 `KSM_IOC_COMMIT_TRANSACTION` 发布；失败时保留原状态，并通过 query/abort 或关闭 FD 收尾。
 
-下面列出的单项规则接口仍属于 API 19，完整配置与重建使用上述事务流程。
+下面列出的单项规则接口仍属于 API 20，完整配置与重建使用上述事务流程。
 
 `struct kasumi_syscall_arg` 字段含义：
 
@@ -332,7 +340,7 @@ ioctl(fd, KSM_IOC_PREPARE_UNLOAD, &q);
 
 ## 标准用户态控制器
 
-[Kagami](https://github.com/Rouyashiki/Kagami) 是当前 Kasumi ABI 唯一的标准用户态控制器实现。接入 API 19 时，应以其中的 Kasumi client 与配套 UAPI 定义作为参考。
+[Kagami](https://github.com/Rouyashiki/Kagami) 是当前 Kasumi ABI 唯一的标准用户态控制器实现。接入 API 20 时，应以其中的 Kasumi client 与配套 UAPI 定义作为参考。
 
 ## 快速排障
 
@@ -356,7 +364,7 @@ ioctl(fd, KSM_IOC_PREPARE_UNLOAD, &q);
 
 ## 规则绕过策略
 
-API 19 将 `kasumi_syscall_arg.type` 的 bit 0 定义为
+API 20 将 `kasumi_syscall_arg.type` 的 bit 0 定义为
 `KSM_RULE_BYPASS_POLICY`：`type = 0` 保持原有策略，显式传 `type = 1`
 才让规则的显隐全局生效。控制器默认将该字段置零，普通规则
 不会自动变成全局规则。结构大小和 ioctl 编码不变；该字段表示标志位，

@@ -16,7 +16,7 @@ from kmi_preflight import TARGETS, inspect, inspect_matrix, member_name
 from kmi_preflight import add_vermagic_check
 from kmi_preflight import MAX_VERIFIED_MEMBER_BYTES, inspect_member_crc
 
-NAME = "lkm/android16-6.12_arm64_kasumi_lkm.ko"
+NAME = "lkm/android16-6.12_arm64_kasumi_next_lkm.ko"
 KERNEL = "6.12.97-android16-7-g49288a0ab172-dirty-4k"
 
 
@@ -207,11 +207,11 @@ def synthetic_modinfo(data):
 
 class ModinfoTest(unittest.TestCase):
     def test_reads_allowlisted_fields_and_does_not_certify_device(self):
-        body = synthetic_modinfo(b"name=kasumi_lkm\0vermagic=6.12.97 SMP modversions \0"
+        body = synthetic_modinfo(b"name=kasumi_next_lkm\0vermagic=6.12.97 SMP modversions \0"
                                  b"license=GPL\0unrelated=sensitive-fixture\0")
         result = inspect(archive((NAME, body)), KERNEL, "arm64", inspect_modinfo=True)
         self.assertEqual(result["modinfo_state"], "observed")
-        self.assertEqual(result["modinfo"], {"name": "kasumi_lkm",
+        self.assertEqual(result["modinfo"], {"name": "kasumi_next_lkm",
                                               "vermagic": "6.12.97 SMP modversions", "license": "GPL"})
         self.assertEqual(result["runtime_load"], "unmeasured")
         self.assertNotIn("modinfo", inspect(archive((NAME, body)), KERNEL, "arm64"))

@@ -12,11 +12,11 @@ else
 KBUILD_ARGS := M=$(MDIR)
 endif
 
-obj-m += kasumi_lkm.o
+obj-m += kasumi_next_lkm.o
 # core/kasumi_sop_shadow.o owns the sb->s_op shadow used by dirhijack's virtual
 # inode reclaim callbacks. The dead features/kasumi_sop_override.o stub it
 # supersedes was removed.
-kasumi_lkm-objs := \
+kasumi_next_lkm-objs := \
 	kasumi_main.o \
 	core/kasumi_module_sysfs.o \
 	core/kasumi_instance.o \
@@ -72,7 +72,7 @@ kasumi_lkm-objs := \
 	features/kasumi_fake_mountinfo.o \
 	features/kasumi_fake_selinuxfs_access.o
 
-kasumi_lkm-$(CONFIG_ARM64) += hooks/arm64/kasumi_patch_memory.o
+kasumi_next_lkm-$(CONFIG_ARM64) += hooks/arm64/kasumi_patch_memory.o
 
 ccflags-y += -gz=none
 # Keep native rwsem inlines without requiring newer Android tracing helpers.

@@ -5,10 +5,10 @@
 <h1 align="center">Kasumi Next</h1>
 
 <p align="center">
-  An out-of-tree Linux kernel module (<code>kasumi_lkm.ko</code>) for VFS path management on Android GKI and Linux.
+  An out-of-tree Linux kernel module (<code>kasumi_next_lkm.ko</code>) for VFS path management on Android GKI and Linux.
 </p>
 
-It provides path redirection, hiding, directory merge/injection, and scoped proc/mount presentation through a root-only anonymous-fd + `ioctl` control plane. Kasumi Next continues the Kasumi project, formerly HymoFS. The userspace interface is named **Kasumi Next / KSMN API**. Its ABI remains compatible with API 19; the existing `KSM_*` identifiers and `kasumi_lkm.ko` filename are unchanged.
+It provides path redirection, hiding, directory merge/injection, and scoped proc/mount presentation through a root-only anonymous-fd + `ioctl` control plane. Kasumi Next continues the Kasumi project, formerly HymoFS. The userspace interface is named **Kasumi Next / KSMN API**. Its private ABI is API 20 with its own module name, ioctl magic, and reboot magic so it cannot mix with upstream Kasumi.
 
 中文版本：[README.zh-CN.md](./README.zh-CN.md)
 
@@ -19,17 +19,27 @@ It provides path redirection, hiding, directory merge/injection, and scoped proc
 - Repository type: LKM, not an in-tree kernel patch set
 - Implementation: `src/`
 - Userspace ABI: `src/include/kasumi_uapi.h`
-- Protocol: `KSM_PROTOCOL_VERSION = 19`
+- Protocol: `KSM_PROTOCOL_VERSION = 20`
 
-Userspace and kernel must both use API 19. Older and newer protocols are unsupported; there is no downgrade path. All ioctls retain the fixed `'S'` magic. Clients check `KSM_IOC_GET_VERSION` before issuing operations and stop on a protocol mismatch.
+Userspace and kernel must both use API 20. Older and newer protocols are unsupported; there is no downgrade path. All ioctls use the private `0xA7` magic. Clients check `KSM_IOC_GET_VERSION` before issuing operations and stop on a protocol mismatch.
 - Path view: VFS lookup/vnode based; there is no syscall-table dispatcher or `sys_enter` redirect engine
 - Control entry: root-only `reboot` GET_FD command, followed by fd-based ioctls
 
 ## Changes from upstream Kasumi
 
 Kasumi Next starts from upstream Kasumi (`Rouyashiki/Kasumi`, commit `56d4c79`).
-The project keeps the original `KSM_*` identifiers and API 19 compatibility.
+The project keeps the original `KSM_*` identifiers but uses API 20 and private
+module, ioctl and reboot identifiers to prevent mixing with upstream `kasumi_lkm`.
 This fork adds the following changes and extras:
+
+### Distinct module and control identity
+
+- Module output and name: `kasumi_next_lkm.ko` (upstream uses `kasumi_lkm.ko`).
+- ioctl type: `0xA7` (upstream uses `'S'`).
+- Reboot GET_FD magic: `"KSN2"` and `"NEXT"`, command `"NXFD"`.
+- Protocol: API 20.
+- The module guard refuses `kasumi_lkm` while Kasumi Next is active, and
+  Kasumi Next refuses to initialize while `kasumi_lkm` is loaded.
 
 ### Hiding and evasion subsystems
 
@@ -84,7 +94,7 @@ controllers to use.
   QEMU reports.
 - `tools/offline_checks.py`: runs all offline tool test suites.
 - `.github/workflows/arm64-guest-smoke.yml`: manual ARM64 guest smoke workflow.
-- API 19 result layout compile check and tests for every new tool.
+- API 20 result layout compile check and tests for every new tool.
 - Branding: the project name is Kasumi Next, kernel logs use the
   `Kasumi Next:` prefix, and protocol headers keep the original `Kasumi` text.
 
@@ -92,9 +102,9 @@ See [docs/new-subsystems.md](./docs/new-subsystems.md) for the detailed module
 notes and [docs/compatibility-evidence.md](./docs/compatibility-evidence.md)
 for what each package and QEMU check proves.
 
-## API 19 transactions
+## API 20 transactions
 
-API 19 publishes path rules, settings, standalone policy, maps rules and kstat rules under one generation. A fresh control file owns each transaction. Keep that file open through staging, commit and recovery.
+API 20 publishes path rules, settings, standalone policy, maps rules and kstat rules under one generation. A fresh control file owns each transaction. Keep that file open through staging, commit and recovery.
 
 1. Query `KSM_IOC_GET_CAPABILITIES` and the optional feature mask.
 2. Call `KSM_IOC_BEGIN_TRANSACTION` with the expected generation. Zero captures the current generation. A generation change makes commit return `EAGAIN`. Abort the staged transaction, or close its file and open a fresh control file, before beginning again and restaging.
@@ -122,7 +132,7 @@ Source-backed directory children support rename through a pre-lock syscall adapt
 
 File-operation variants follow the source's read, write and iterator capabilities and a version-specific flag whitelist. NOWAIT preserves source freeze contention as `EAGAIN`. Buffered asynchronous reads use the io_uring worker fallback. Explicit `IOCB_WAITQ` requests return `EAGAIN`, and unsupported metadata requests return `EOPNOTSUPP`.
 
-Kagami and the integrated ksud configuration accept nonempty `kasumi_kstat_rules`. Store 64-bit fields as decimal strings for exact JSON round trips. Selected zero values and explicit device wildcard masks retain their API 19 meaning. Enabling a nonempty kstat configuration requires the API 19 kstat capability.
+Kagami and the integrated ksud configuration accept nonempty `kasumi_kstat_rules`. Store 64-bit fields as decimal strings for exact JSON round trips. Selected zero values and explicit device wildcard masks retain their API 20 meaning. Enabling a nonempty kstat configuration requires the API 20 kstat capability.
 
 ## Conflict guard
 
@@ -203,13 +213,13 @@ make -C /path/to/kernel ARCH=arm64 M=$(pwd)/src modules
 ## Load and Module Parameters
 
 ```sh
-insmod kasumi_lkm.ko
+insmod kasumi_next_lkm.ko
 ```
 
 If required symbols are not exported and the installed KernelSU implementation supports it:
 
 ```sh
-ksud insmod kasumi_lkm.ko
+ksud insmod kasumi_next_lkm.ko
 ```
 
 Useful parameters:
@@ -271,7 +281,7 @@ if (ioctl(fd, KSM_IOC_GET_FEATURES, &features) < 0) {
 
 Use the feature mask before requesting optional behavior, especially `KSM_FEATURE_QUIESCE` and `KSM_FEATURE_MOUNT_HIDE`.
 
-### 3. API 19 transactional configuration
+### 3. API 20 transactional configuration
 
 1. Obtain a dedicated control FD and require an exact `KSM_PROTOCOL_VERSION` match.
 2. Query `KSM_IOC_GET_CAPABILITIES` and check the required capabilities and transaction limits.
@@ -279,7 +289,7 @@ Use the feature mask before requesting optional behavior, especially `KSM_FEATUR
 4. Stage rules and configuration with `KSM_IOC_STAGE_TRANSACTION` and `KSM_IOC_STAGE_CONFIGURATION`.
 5. Publish with `KSM_IOC_COMMIT_TRANSACTION`. On failure, preserve the previous state and finish recovery with query/abort or by closing the FD.
 
-The individual rule commands below remain part of API 19. Complete configuration updates and rebuilds use the transaction sequence above.
+The individual rule commands below remain part of API 20. Complete configuration updates and rebuilds use the transaction sequence above.
 
 For `struct kasumi_syscall_arg`:
 
@@ -353,7 +363,7 @@ ioctl(fd, KSM_IOC_PREPARE_UNLOAD, &q);
 
 ## Rule policy bypass
 
-API 19 uses bit 0 of `kasumi_syscall_arg.type` as `KSM_RULE_BYPASS_POLICY`:
+API 20 uses bit 0 of `kasumi_syscall_arg.type` as `KSM_RULE_BYPASS_POLICY`:
 `type = 0` preserves the existing policy, and `type = 1` explicitly opts a rule
 into global visibility or hiding. Controllers initialize
 this field to zero. The structure size and ioctl encodings do not change.
@@ -402,7 +412,7 @@ the numeric flags after ADD, MERGE, and HIDE records.
 
 ## Standard Userspace Controller
 
-[Kagami](https://github.com/Rouyashiki/Kagami) is the only standard userspace controller implementation for the current Kasumi ABI. Use its Kasumi client and matching UAPI definitions as the reference when integrating API 19.
+[Kagami](https://github.com/Rouyashiki/Kagami) is the only standard userspace controller implementation for the current Kasumi ABI. Use its Kasumi client and matching UAPI definitions as the reference when integrating API 20.
 
 ## Troubleshooting
 

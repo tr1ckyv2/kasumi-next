@@ -111,6 +111,7 @@ static const char *kasumi_camo_self_names[] = {
 	"kasumi",
 	"ksm",
 	"kasumi_lkm",
+	"kasumi_next_lkm",
 	"kasumictl",
 	NULL
 };

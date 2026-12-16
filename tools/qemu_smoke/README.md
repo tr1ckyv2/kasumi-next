@@ -7,7 +7,7 @@ guest must read that file and shut down before the deadline. Missing or repeated
 markers, a guest check failure, a kernel fault, a nonzero QEMU exit, or a timeout
 fail the run.
 
-A separate compile-only check asserts the API 19 transaction-result layout and
+A separate compile-only check asserts the API 20 transaction-result layout and
 state values with both C and C++ compilers. Keep the expected offsets fixed:
 if the ABI changes intentionally, review the version and compatibility before
 updating these assertions.
@@ -24,8 +24,8 @@ architectures may differ; the runner uses TCG.
 
 ```sh
 python3 -m unittest discover -s tools/qemu_smoke
-cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -Isrc/include tools/qemu_smoke/api19_layout.c
-c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only -x c++ -Isrc/include tools/qemu_smoke/api19_layout.c
+cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -Isrc/include tools/qemu_smoke/api20_layout.c
+c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only -x c++ -Isrc/include tools/qemu_smoke/api20_layout.c
 python3 tools/qemu_smoke/qemu_smoke.py \
   --kernel /path/to/arm64/Image --busybox /path/to/arm64/busybox \
   --log qemu-smoke.log
