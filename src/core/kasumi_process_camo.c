@@ -415,6 +415,20 @@ int kasumi_camo_del_rule(struct kasumi_camo_rule *arg)
 }
 
 /* ======================================================================
+ * Runtime status
+ * ====================================================================== */
+
+int kasumi_process_camo_rule_count(void)
+{
+	return READ_ONCE(kasumi_camo_count);
+}
+
+bool kasumi_process_camo_hook_ready(void)
+{
+	return READ_ONCE(kasumi_camo_gtc_registered);
+}
+
+/* ======================================================================
  * Init / Exit
  * ====================================================================== */
 

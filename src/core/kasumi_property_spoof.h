@@ -21,6 +21,16 @@
 
 struct kasumi_uname_override;
 
+struct kasumi_property_spoof_status {
+	int property_rules;
+	bool property_enabled;
+	bool uname_enabled;
+	bool cmdline_enabled;
+	bool uname_hook;
+};
+
+void kasumi_property_spoof_get_status(struct kasumi_property_spoof_status *status);
+
 /* Property spoofing */
 const char *kasumi_prop_get_spoofed(const char *name);
 int kasumi_prop_get_prefix_match(const char *name, char *out,

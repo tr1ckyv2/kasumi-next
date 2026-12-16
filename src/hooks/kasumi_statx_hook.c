@@ -218,6 +218,11 @@ u32 kasumi_statx_get_policy(void)
 	return READ_ONCE(kasumi_statx_clear_mask);
 }
 
+bool kasumi_statx_hook_ready(void)
+{
+	return READ_ONCE(kasumi_statx_sys_registered);
+}
+
 /* ======================================================================
  * Init / Exit
  * ====================================================================== */

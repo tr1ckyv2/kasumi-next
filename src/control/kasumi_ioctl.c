@@ -81,7 +81,9 @@
 #include "kasumi_property_spoof.h"
 #include "kasumi_whiteout.h"
 #include "kasumi_statx_hook.h"
+#include "kasumi_dpath_clean.h"
 #include "kasumi_path_policy.h"
+#include "kasumi_root_detection.h"
 #include "kasumi_conflict_resolver.h"
 /* ======================================================================
  * Part 15: Dispatch Handler (ioctl only; all commands use KSM_IOC_* from kasumi_uapi.h)
@@ -101,6 +103,96 @@ static bool kasumi_u32_reserved_zero(const u32 *reserved, size_t count)
 		if (reserved[i])
 			return false;
 	return true;
+}
+
+static int kasumi_advertised_features(void)
+{
+	int features = READ_ONCE(kasumi_feature_installed_mask);
+
+	if (kasumi_bootstrap_quiesce_supported())
+		features |= KSM_FEATURE_QUIESCE;
+	if (kasumi_hide_rules_available())
+		features |= KSM_FEATURE_MANAGED_HIDE;
+	features |= KSM_FEATURE_KSTAT_SPOOF;
+	features |= KSM_FEATURE_MERGE_DIR;
+	features |= KSM_FEATURE_RULE_BYPASS;
+	features |= KSM_FEATURE_SAFE_RULE_RETIRE;
+	if (kasumi_overlay_xattr_available())
+		features |= KSM_FEATURE_OVERLAY_XATTR_HIDE;
+	if (kasumi_getxattr_kprobe_registered)
+		features |= KSM_FEATURE_SELINUX_BYPASS;
+	if (kasumi_mount_projection_available())
+		features |= KSM_FEATURE_MOUNT_HIDE | KSM_FEATURE_FAKE_MOUNTINFO;
+	if (kasumi_proc_maps_available())
+		features |= KSM_FEATURE_MAPS_SPOOF;
+	if (kasumi_statfs_view_available())
+		features |= KSM_FEATURE_STATFS_SPOOF;
+	if (kasumi_fake_selinuxfs_proc_attr_active())
+		features |= KSM_FEATURE_SELINUX_FIX;
+	return features;
+}
+
+static const char *kasumi_hook_policy_owner(u32 owner)
+{
+	switch (owner) {
+	case KSM_POLICY_OWNER_AUTO:
+		return "auto";
+	case KSM_POLICY_OWNER_KERNELSU:
+		return "kernelsu";
+	case KSM_POLICY_OWNER_APATCH:
+		return "apatch";
+	case KSM_POLICY_OWNER_MAGISK:
+		return "magisk";
+	case KSM_POLICY_OWNER_MANUAL:
+		return "manual";
+	case KSM_POLICY_OWNER_DISABLED:
+		return "disabled";
+	default:
+		return "unknown";
+	}
+}
+
+static const char *kasumi_hook_policy_provider(u32 owner)
+{
+	if (owner == KSM_POLICY_OWNER_KERNELSU)
+		return READ_ONCE(kasumi_ksu_uid_should_umount_ptr) ?
+			       "kernelsu-live" : "kernelsu-missing";
+	if (owner == KSM_POLICY_OWNER_APATCH)
+		return READ_ONCE(kasumi_ap_get_mod_exclude) ?
+			       "apatch-live" : "apatch-missing";
+	if (owner == KSM_POLICY_OWNER_MANUAL)
+		return "manual-lists";
+	return "none";
+}
+
+static int kasumi_ioctl_query_policy_uid(void __user *arg)
+{
+	struct kasumi_policy_check_arg input;
+	struct kasumi_policy_check_arg a = { };
+	int ret = 0;
+
+	if (copy_from_user(&input, arg, sizeof(input)))
+		return -EFAULT;
+	if (!kasumi_policy_header_valid(input.version, input.size,
+					sizeof(input)) ||
+	    input.uid == 0 ||
+	    !kasumi_u32_reserved_zero(input.reserved,
+				      ARRAY_SIZE(input.reserved)) ||
+	    input.scope || input.owner || input.effective_owner || input.flags ||
+	    input.enabled || input.in_allow || input.in_deny ||
+	    input.provider_live || input.provider_result)
+		ret = -EINVAL;
+	else {
+		a.uid = input.uid;
+		kasumi_policy_check_uid(&a);
+	}
+	a.version = KSM_POLICY_API_VERSION;
+	a.size = sizeof(a);
+	a.uid = input.uid;
+	a.err = ret;
+	if (copy_to_user(arg, &a, sizeof(a)))
+		return -EFAULT;
+	return ret;
 }
 
 static int kasumi_ioctl_set_policy(void __user *arg)
@@ -808,6 +900,8 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 		return kasumi_ioctl_set_policy(arg);
 	if (cmd == KSM_IOC_GET_POLICY)
 		return kasumi_ioctl_get_policy(arg);
+	if (cmd == KSM_IOC_QUERY_POLICY_UID)
+		return kasumi_ioctl_query_policy_uid(arg);
 	if (cmd == KSM_IOC_SET_POLICY_UIDS)
 		return kasumi_ioctl_set_policy_uids(arg);
 	if (cmd == KSM_IOC_CLEAR_POLICY_UIDS)
@@ -1073,27 +1167,8 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 	}
 
 	if (cmd == KSM_IOC_GET_FEATURES) {
-		int features = READ_ONCE(kasumi_feature_installed_mask);
-		if (kasumi_bootstrap_quiesce_supported())
-			features |= KSM_FEATURE_QUIESCE;
-		if (kasumi_hide_rules_available())
-			features |= KSM_FEATURE_MANAGED_HIDE;
-		features |= KSM_FEATURE_KSTAT_SPOOF;
-		features |= KSM_FEATURE_MERGE_DIR;
-		features |= KSM_FEATURE_RULE_BYPASS;
-		features |= KSM_FEATURE_SAFE_RULE_RETIRE;
-		if (kasumi_overlay_xattr_available())
-			features |= KSM_FEATURE_OVERLAY_XATTR_HIDE;
-		if (kasumi_getxattr_kprobe_registered)
-			features |= KSM_FEATURE_SELINUX_BYPASS;
-		if (kasumi_mount_projection_available())
-			features |= KSM_FEATURE_MOUNT_HIDE | KSM_FEATURE_FAKE_MOUNTINFO;
-		if (kasumi_proc_maps_available())
-			features |= KSM_FEATURE_MAPS_SPOOF;
-		if (kasumi_statfs_view_available())
-			features |= KSM_FEATURE_STATFS_SPOOF;
-		if (kasumi_fake_selinuxfs_proc_attr_active())
-			features |= KSM_FEATURE_SELINUX_FIX;
+		int features = kasumi_advertised_features();
+
 		if (copy_to_user(arg, &features, sizeof(features)))
 			return -EFAULT;
 		return 0;
@@ -1101,9 +1176,20 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 
 	if (cmd == KSM_IOC_GET_HOOKS) {
 		struct kasumi_syscall_list_arg list_arg;
+		struct kasumi_policy_state_arg policy_state = { };
+		struct kasumi_property_spoof_status spoof_status = { };
+		struct kasumi_merge_entry *merge_entry;
+		struct kasumi_xattr_sb_entry *sb_entry;
+		const char *policy_provider;
 		char *kbuf;
 		size_t buf_size, written = 0;
 		int n;
+		int advertised;
+		u32 active_mask;
+		int bkt;
+		int merge_rule_count = 0;
+		int xattr_rule_count = 0;
+		u32 provider_owner;
 
 		if (copy_from_user(&list_arg, arg, sizeof(list_arg)))
 			return -EFAULT;
@@ -1115,6 +1201,21 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 		kbuf = kzalloc(buf_size, GFP_KERNEL);
 		if (!kbuf)
 			return -ENOMEM;
+
+		advertised = kasumi_advertised_features();
+		active_mask = READ_ONCE(kasumi_feature_enabled_mask);
+		kasumi_policy_get_state(&policy_state);
+		kasumi_property_spoof_get_status(&spoof_status);
+		provider_owner = policy_state.effective_owner;
+		if (provider_owner == KSM_POLICY_OWNER_DISABLED)
+			provider_owner = policy_state.owner;
+		policy_provider = kasumi_hook_policy_provider(provider_owner);
+		rcu_read_lock();
+		hash_for_each_rcu(kasumi_merge_dirs, bkt, merge_entry, node)
+			merge_rule_count++;
+		hash_for_each_rcu(kasumi_xattr_sbs, bkt, sb_entry, node)
+			xattr_rule_count++;
+		rcu_read_unlock();
 
 		/* GET_FD */
 		if (kasumi_reboot_kprobe_registered)
@@ -1191,6 +1292,93 @@ static KASUMI_NOCFI int kasumi_dispatch_cmd(unsigned int cmd, void __user *arg)
 			kasumi_statfs_view_available(),
 			(unsigned long long)atomic64_read(&kasumi_hook_stats.statfs_entries),
 			(unsigned long long)atomic64_read(&kasumi_hook_stats.statfs_spoofs));
+		written += scnprintf(kbuf + written, buf_size - written,
+			"policy: owner=%s effective=%s enabled=%u roots=%#x "
+			"allow=%u use_allow=%u deny=%u use_deny=%u provider=%s\n",
+			kasumi_hook_policy_owner(policy_state.owner),
+			kasumi_hook_policy_owner(policy_state.effective_owner),
+			policy_state.enabled,
+			(unsigned int)policy_state.detected_roots,
+			policy_state.allow_count,
+			!!(policy_state.flags & KSM_POLICY_FLAG_USE_ALLOW_UIDS),
+			policy_state.deny_count,
+			!!(policy_state.flags & KSM_POLICY_FLAG_USE_DENY_UIDS),
+			policy_provider);
+		written += scnprintf(kbuf + written, buf_size - written,
+			"features: active=%#x installed=%#x\n"
+			"safe_rule_retire: active=%u installed=%u\n"
+			"rule_bypass: active=%u installed=%u\n"
+			"managed_hide: active=%u installed=%u rules=%d\n"
+			"mount_hide: active=%u installed=%u\n"
+			"maps_spoof: active=%u installed=%u\n"
+			"statfs_spoof: active=%u installed=%u\n"
+			"kstat_spoof: active=%u installed=%u rules=%d\n"
+			"merge_dir: active=%u installed=%u rules=%d\n"
+			"selinux_bypass: active=%u installed=%u\n"
+			"overlay_xattr_hide: active=%u installed=%u rules=%d\n"
+			"fake_mountinfo: active=%u installed=%u\n"
+			"selinux_fix: active=%u installed=%u proxy=%u\n"
+			"quiesce: active=%u installed=%u capability=%u\n"
+			"process_camo: active=%u installed=%u hook=%u rules=%d\n"
+			"property_spoof: active=%u installed=%u enabled=%u rules=%d\n"
+			"uname_spoof: active=%u installed=%u hook=%u enabled=%u\n"
+			"cmdline_spoof: active=%u installed=%u enabled=%u\n"
+			"whiteout: active=%u installed=%u rules=%d\n"
+			"statx_override: active=%u installed=%u hook=%u mask=%#x\n"
+			"dpath_clean: active=%u installed=%u enabled=%u\n",
+			(unsigned int)active_mask, (unsigned int)advertised,
+			!!(active_mask & KSM_FEATURE_SAFE_RULE_RETIRE),
+			!!(advertised & KSM_FEATURE_SAFE_RULE_RETIRE),
+			!!(active_mask & KSM_FEATURE_RULE_BYPASS),
+			!!(advertised & KSM_FEATURE_RULE_BYPASS),
+			!!(active_mask & KSM_FEATURE_MANAGED_HIDE),
+			!!(advertised & KSM_FEATURE_MANAGED_HIDE),
+			atomic_read(&kasumi_hide_count),
+			!!(active_mask & KSM_FEATURE_MOUNT_HIDE),
+			!!(advertised & KSM_FEATURE_MOUNT_HIDE),
+			!!(active_mask & KSM_FEATURE_MAPS_SPOOF),
+			!!(advertised & KSM_FEATURE_MAPS_SPOOF),
+			!!(active_mask & KSM_FEATURE_STATFS_SPOOF),
+			!!(advertised & KSM_FEATURE_STATFS_SPOOF),
+			!!(active_mask & KSM_FEATURE_KSTAT_SPOOF),
+			!!(advertised & KSM_FEATURE_KSTAT_SPOOF),
+			atomic_read(&kasumi_spoof_kstat_count),
+			!!(active_mask & KSM_FEATURE_MERGE_DIR),
+			!!(advertised & KSM_FEATURE_MERGE_DIR), merge_rule_count,
+			!!(active_mask & KSM_FEATURE_SELINUX_BYPASS),
+			!!(advertised & KSM_FEATURE_SELINUX_BYPASS),
+			!!(active_mask & KSM_FEATURE_OVERLAY_XATTR_HIDE),
+			!!(advertised & KSM_FEATURE_OVERLAY_XATTR_HIDE), xattr_rule_count,
+			!!(active_mask & KSM_FEATURE_FAKE_MOUNTINFO),
+			!!(advertised & KSM_FEATURE_FAKE_MOUNTINFO),
+			!!(active_mask & KSM_FEATURE_SELINUX_FIX),
+			!!(advertised & KSM_FEATURE_SELINUX_FIX),
+			kasumi_fake_selinuxfs_proc_attr_active(),
+			!!(active_mask & KSM_FEATURE_QUIESCE),
+			!!(advertised & KSM_FEATURE_QUIESCE),
+			kasumi_bootstrap_quiesce_supported(),
+			!!(active_mask & KSM_FEATURE_PROCESS_CAMO),
+			!!(advertised & KSM_FEATURE_PROCESS_CAMO),
+			kasumi_process_camo_hook_ready(),
+			kasumi_process_camo_rule_count(),
+			!!(active_mask & KSM_FEATURE_PROPERTY_SPOOF),
+			!!(advertised & KSM_FEATURE_PROPERTY_SPOOF),
+			spoof_status.property_enabled, spoof_status.property_rules,
+			!!(active_mask & KSM_FEATURE_UNAME_SPOOF),
+			!!(advertised & KSM_FEATURE_UNAME_SPOOF),
+			spoof_status.uname_hook, spoof_status.uname_enabled,
+			!!(active_mask & KSM_FEATURE_CMDLINE_SPOOF),
+			!!(advertised & KSM_FEATURE_CMDLINE_SPOOF),
+			spoof_status.cmdline_enabled,
+			!!(active_mask & KSM_FEATURE_WHITEOUT),
+			!!(advertised & KSM_FEATURE_WHITEOUT),
+			kasumi_whiteout_rule_count(),
+			!!(active_mask & KSM_FEATURE_STATX_OVERRIDE),
+			!!(advertised & KSM_FEATURE_STATX_OVERRIDE),
+			kasumi_statx_hook_ready(), kasumi_statx_get_policy(),
+			!!(active_mask & KSM_FEATURE_DPATH_CLEAN),
+			!!(advertised & KSM_FEATURE_DPATH_CLEAN),
+			kasumi_dpath_is_enabled());
 
 		list_arg.size = written;
 		if (copy_to_user(arg, &list_arg, sizeof(list_arg))) {
@@ -1945,6 +2133,7 @@ static KASUMI_NOCFI long kasumi_dev_ioctl(struct file *file, unsigned int cmd,
 	case KSM_IOC_CLEAR_POLICY_UIDS:
 	case KSM_IOC_GET_POLICY:
 	case KSM_IOC_GET_POLICY_UIDS:
+	case KSM_IOC_QUERY_POLICY_UID:
 	case KSM_IOC_REPLACE_POLICY:
 	case KSM_IOC_RESET_POLICY:
 	case KSM_IOC_ADD_SPOOF_KSTAT:

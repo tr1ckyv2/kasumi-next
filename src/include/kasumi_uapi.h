@@ -174,6 +174,28 @@ struct kasumi_policy_replace_arg {
     __s32 err;
 };
 
+/* Live read-only policy decision for one UID. */
+#define KSM_POLICY_SCOPE_NONE 0
+#define KSM_POLICY_SCOPE_VIEW 1
+#define KSM_POLICY_SCOPE_SPOOF 2
+
+struct kasumi_policy_check_arg {
+    __u32 version;
+    __u32 size;
+    __u32 uid;
+    __u32 scope;
+    __u32 owner;
+    __u32 effective_owner;
+    __u32 flags;
+    __u32 enabled;
+    __u32 in_allow;
+    __u32 in_deny;
+    __u32 provider_live;
+    __s32 provider_result; /* -1 not queried, 0 false, 1 true */
+    __u32 reserved[3];
+    __s32 err;
+};
+
 /*
  * kstat spoofing structure - allows full control over stat() results
  * Similar to susfs sus_kstat but with Kasumi conventions
@@ -496,7 +518,8 @@ struct kasumi_conflict_ack_arg {
 #define KSM_IOC_DEL_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 58, struct kasumi_property_rule)
 #define KSM_IOC_ADD_WHITEOUT       _IOW(KSM_IOC_MAGIC, 59, struct kasumi_syscall_arg)
 #define KSM_IOC_DEL_WHITEOUT       _IOW(KSM_IOC_MAGIC, 60, struct kasumi_syscall_arg)
-#define KSM_IOC_SET_STATX_POLICY   _IOW(KSM_IOC_MAGIC, 61, __u32)
+#define KSM_IOC_SET_STATX_POLICY _IOW(KSM_IOC_MAGIC, 61, __u32)
+#define KSM_IOC_QUERY_POLICY_UID _IOWR(KSM_IOC_MAGIC, 62, struct kasumi_policy_check_arg)
 
 #define KSM_IOC_GET_CONFLICTS _IOR(KSM_IOC_MAGIC, 46, struct kasumi_conflicts_arg)
 #define KSM_IOC_ACK_CONFLICTS _IOW(KSM_IOC_MAGIC, 47, struct kasumi_conflict_ack_arg)

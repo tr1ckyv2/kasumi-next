@@ -24,6 +24,10 @@ int kasumi_camo_filter_status_name(struct task_struct *task,
 int kasumi_camo_add_rule(struct kasumi_camo_rule *arg);
 int kasumi_camo_del_rule(struct kasumi_camo_rule *arg);
 
+/* Runtime status */
+int kasumi_process_camo_rule_count(void);
+bool kasumi_process_camo_hook_ready(void);
+
 /* Lifecycle */
 int kasumi_process_camo_init(void);
 void kasumi_process_camo_exit(void);

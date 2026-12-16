@@ -442,6 +442,9 @@ bool kasumi_ioctl_changes_rules(unsigned int command)
 	case KSM_IOC_GET_POLICY:
 	case KSM_IOC_GET_POLICY_UIDS:
 #endif
+#ifdef KSM_IOC_QUERY_POLICY_UID
+	case KSM_IOC_QUERY_POLICY_UID:
+#endif
 #ifdef KSM_IOC_WATCH_INSTANCE
 	case KSM_IOC_WATCH_INSTANCE:
 #endif

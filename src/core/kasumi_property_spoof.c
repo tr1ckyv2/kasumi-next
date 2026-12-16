@@ -400,6 +400,17 @@ int kasumi_cmdline_set_override(const char *value, u32 flags)
 	return 0;
 }
 
+void kasumi_property_spoof_get_status(struct kasumi_property_spoof_status *status)
+{
+	if (!status)
+		return;
+	status->property_rules = READ_ONCE(kasumi_prop_count);
+	status->property_enabled = READ_ONCE(kasumi_prop_enabled);
+	status->uname_enabled = READ_ONCE(kasumi_uname_enabled);
+	status->cmdline_enabled = READ_ONCE(kasumi_cmdline_enabled);
+	status->uname_hook = READ_ONCE(kasumi_uname_krp_registered);
+}
+
 /* ======================================================================
  * Init / Exit
  * ====================================================================== */

@@ -200,6 +200,11 @@ int kasumi_whiteout_list(char *buf, size_t buflen, int offset, int *total)
 	return count;
 }
 
+int kasumi_whiteout_rule_count(void)
+{
+	return READ_ONCE(kasumi_whiteout_count);
+}
+
 /* ======================================================================
  * Lifecycle
  * ====================================================================== */
