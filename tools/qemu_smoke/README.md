@@ -140,11 +140,8 @@ headers, padding and fixture bytes match. The tool cannot read declared
 guest paths or produce a kernel/device result on its own.
 
 ```sh
-cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml \
-  --bin kasumi-stock-initramfs --bin kasumi-qemu-serial
-KASUMI_STOCK_INITRAMFS_BIN="$PWD/tools/support_report/target/debug/kasumi-stock-initramfs" \
-KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
-  python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_initramfs_cli.py'
+cargo test --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --test stock_initramfs
 ```
 
 
