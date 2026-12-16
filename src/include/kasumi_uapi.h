@@ -27,9 +27,12 @@ typedef int32_t __s32;
 #endif
 #endif  // #ifdef __KERNEL__
 
-#define KSM_MAGIC1 0x4B534D31  // "KSM1"
-#define KSM_MAGIC2 0x524F4F54  // "ROOT"
-#define KSM_PROTOCOL_VERSION 19
+/* Kasumi Next uses private reboot and ioctl identifiers so it cannot mix with
+ * the upstream kasumi_lkm module, which uses "KSM1"/"ROOT", cmd 0x48021 and
+ * ioctl type 'S'. */
+#define KSM_MAGIC1 0x4B534E32  // "KSN2"
+#define KSM_MAGIC2 0x4E455854  // "NEXT"
+#define KSM_PROTOCOL_VERSION 20
 
 #define KSM_MAX_LEN_PATHNAME 256
 
@@ -62,7 +65,7 @@ typedef int32_t __s32;
 #define KSM_SYSCALL_NR 142
 
 /* Only one syscall command: Get anonymous FD */
-#define KSM_CMD_GET_FD 0x48021
+#define KSM_CMD_GET_FD 0x4E584644  // "NXFD"
 
 /* Zero preserves policy; bit 0 explicitly enables global rules.
  * Valid for ADD_RULE, ADD_MERGE_RULE and HIDE_RULE. Other bits are rejected. */
@@ -171,6 +174,28 @@ struct kasumi_policy_replace_arg {
     __aligned_u64 allow_uids;
     __aligned_u64 deny_uids;
     __u32 reserved[4];
+    __s32 err;
+};
+
+/* Live read-only policy decision for one UID. */
+#define KSM_POLICY_SCOPE_NONE 0
+#define KSM_POLICY_SCOPE_VIEW 1
+#define KSM_POLICY_SCOPE_SPOOF 2
+
+struct kasumi_policy_check_arg {
+    __u32 version;
+    __u32 size;
+    __u32 uid;
+    __u32 scope;
+    __u32 owner;
+    __u32 effective_owner;
+    __u32 flags;
+    __u32 enabled;
+    __u32 in_allow;
+    __u32 in_deny;
+    __u32 provider_live;
+    __s32 provider_result; /* -1 not queried, 0 false, 1 true */
+    __u32 reserved[3];
     __s32 err;
 };
 
@@ -434,7 +459,8 @@ struct kasumi_conflict_ack_arg {
 
 // ioctl definitions (for fd-based mode)
 // Must be after struct definitions
-#define KSM_IOC_MAGIC 'S'
+/* Kasumi Next private ioctl type; upstream Kasumi uses 'S'. */
+#define KSM_IOC_MAGIC 0xA7
 #define KSM_IOC_ADD_RULE _IOW(KSM_IOC_MAGIC, 1, struct kasumi_syscall_arg)
 #define KSM_IOC_DEL_RULE _IOW(KSM_IOC_MAGIC, 2, struct kasumi_syscall_arg)
 #define KSM_IOC_HIDE_RULE _IOW(KSM_IOC_MAGIC, 3, struct kasumi_syscall_arg)
@@ -489,6 +515,8 @@ struct kasumi_conflict_ack_arg {
 /* Commands 55-56: uname and cmdline override. */
 #define KSM_IOC_SET_UNAME   _IOW(KSM_IOC_MAGIC, 55, struct kasumi_uname_override)
 #define KSM_IOC_SET_CMDLINE _IOW(KSM_IOC_MAGIC, 56, struct kasumi_cmdline_override)
+/* Command 63: independent uname spoof enable switch, outside the VFS feature mask. */
+#define KSM_IOC_SET_UNAME_ENABLED _IOW(KSM_IOC_MAGIC, 63, __u32)
 
 /* Diagnostics remain available while a loaded instance is quiescing. */
 /* Commands 57-61: property, whiteout and statx policy. */
@@ -496,7 +524,8 @@ struct kasumi_conflict_ack_arg {
 #define KSM_IOC_DEL_PROPERTY_RULE _IOW(KSM_IOC_MAGIC, 58, struct kasumi_property_rule)
 #define KSM_IOC_ADD_WHITEOUT       _IOW(KSM_IOC_MAGIC, 59, struct kasumi_syscall_arg)
 #define KSM_IOC_DEL_WHITEOUT       _IOW(KSM_IOC_MAGIC, 60, struct kasumi_syscall_arg)
-#define KSM_IOC_SET_STATX_POLICY   _IOW(KSM_IOC_MAGIC, 61, __u32)
+#define KSM_IOC_SET_STATX_POLICY _IOW(KSM_IOC_MAGIC, 61, __u32)
+#define KSM_IOC_QUERY_POLICY_UID _IOWR(KSM_IOC_MAGIC, 62, struct kasumi_policy_check_arg)
 
 #define KSM_IOC_GET_CONFLICTS _IOR(KSM_IOC_MAGIC, 46, struct kasumi_conflicts_arg)
 #define KSM_IOC_ACK_CONFLICTS _IOW(KSM_IOC_MAGIC, 47, struct kasumi_conflict_ack_arg)

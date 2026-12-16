@@ -10,7 +10,7 @@ the check, the exact commit or ZIP, and the result separately.
 | Offline KMI matrix | Each listed target has one candidate with a valid ARM64 ELF header | Device support, module signatures, or runtime loading |
 | Optional CRC and SHA-256 | CRC checks ZIP member integrity; SHA-256 compares the ZIP to a separately trusted digest | Module signature validity or device support |
 | Strict vermagic check | The embedded Android kernel label matches; device mode also checks the reported KMI generation | Kernel symbols, signature policy, or runtime loading |
-| API 19 compile-only check | The checked C/C++ layout assertions compile | A live API exchange or kernel behavior |
+| API 20 compile-only check | The checked C/C++ layout assertions compile | A live API exchange or kernel behavior |
 | Stock ARM64 QEMU smoke | The stock guest starts, reads a synthetic fixture, and shuts down | Loading the Kasumi module, testing Android GKI, or measuring phone performance |
 
 ## KMI labels checked by the package tool

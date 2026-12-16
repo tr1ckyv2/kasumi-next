@@ -35,6 +35,7 @@ struct qstr;
 struct inode;
 struct file;
 struct kasumi_policy_state_arg;
+struct kasumi_policy_check_arg;
 
 struct kasumi_rule_source {
 	struct path path;
@@ -84,6 +85,7 @@ int kasumi_set_policy_owner(u32 owner, u32 flags);
 int kasumi_replace_policy_uid_list(u32 list, const u32 *uids, u32 count);
 int kasumi_clear_policy_uid_list(u32 list);
 void kasumi_policy_get_state(struct kasumi_policy_state_arg *state);
+void kasumi_policy_check_uid(struct kasumi_policy_check_arg *check);
 int kasumi_policy_copy_uids(u32 list, u32 *uids, u32 capacity,
 			    u32 *copied, u32 *total, u64 *generation);
 int kasumi_policy_reset(void);

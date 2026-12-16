@@ -41,29 +41,29 @@
  */
 #ifndef KASUMI_REG0
 #if defined(__aarch64__)
-#define KASUMI_REG0(regs) ((regs)->regs[0])
+#define KASUMI_REG0(p) ((p)->regs[0])
 #elif defined(__x86_64__)
-#define KASUMI_REG0(regs) ((regs)->di)
+#define KASUMI_REG0(p) ((p)->di)
 #elif defined(__i386__)
-#define KASUMI_REG0(regs) ((regs)->ax)
+#define KASUMI_REG0(p) ((p)->ax)
 #elif defined(__arm__)
-#define KASUMI_REG0(regs) ((regs)->uregs[0])
+#define KASUMI_REG0(p) ((p)->uregs[0])
 #else
-#define KASUMI_REG0(regs) (0)
+#define KASUMI_REG0(p) (0)
 #endif
 #endif
 
 #ifndef KASUMI_REG1
 #if defined(__aarch64__)
-#define KASUMI_REG1(regs) ((regs)->regs[1])
+#define KASUMI_REG1(p) ((p)->regs[1])
 #elif defined(__x86_64__)
-#define KASUMI_REG1(regs) ((regs)->si)
+#define KASUMI_REG1(p) ((p)->si)
 #elif defined(__i386__)
-#define KASUMI_REG1(regs) ((regs)->dx)
+#define KASUMI_REG1(p) ((p)->dx)
 #elif defined(__arm__)
-#define KASUMI_REG1(regs) ((regs)->uregs[1])
+#define KASUMI_REG1(p) ((p)->uregs[1])
 #else
-#define KASUMI_REG1(regs) (0)
+#define KASUMI_REG1(p) (0)
 #endif
 #endif
 
@@ -181,8 +181,12 @@ int kasumi_uname_apply_override(struct new_utsname *name)
 	int modified = 0;
 	struct kasumi_uname_override cfg;
 
-	if (!kasumi_feature_active(KSM_FEATURE_UNAME_SPOOF) ||
-	    !READ_ONCE(kasumi_uname_enabled) || !name)
+	/*
+	 * Uname spoof is an independent optional subsystem. It is gated only by
+	 * its own switch and does not depend on the VFS feature mask or global
+	 * kasumi_enabled state.
+	 */
+	if (!READ_ONCE(kasumi_uname_enabled) || !name)
 		return 0;
 
 	spin_lock(&kasumi_uname_lock);
@@ -213,6 +217,35 @@ int kasumi_uname_apply_override(struct new_utsname *name)
 	return modified;
 }
 
+struct kasumi_uname_kretprobe_data {
+	struct new_utsname __user *buf;
+};
+
+static bool kasumi_uname_wrapper;
+
+/*
+ * Capture the user output buffer while its argument is still intact. On arm64
+ * __arm64_sys_newuname receives a pointer to pt_regs in x0, and the syscall
+ * argument lives in that saved pt_regs. A direct sys_newuname receives the
+ * output buffer in its first argument.
+ */
+static int kasumi_uname_krp_entry(struct kretprobe_instance *ri,
+				  struct pt_regs *regs)
+{
+	struct kasumi_uname_kretprobe_data *data = (void *)ri->data;
+
+	if (kasumi_uname_wrapper) {
+		struct pt_regs *saved = (struct pt_regs *)KASUMI_REG0(regs);
+
+		data->buf = saved ?
+			(struct new_utsname __user *)KASUMI_REG0(saved) :
+			NULL;
+	} else {
+		data->buf = (struct new_utsname __user *)KASUMI_REG0(regs);
+	}
+	return 0;
+}
+
 /*
  * Hook: newuname / __arm64_sys_newuname return probe.
  * Modifies the output buffer after the real syscall.
@@ -220,11 +253,10 @@ int kasumi_uname_apply_override(struct new_utsname *name)
 static int kasumi_uname_krp_ret(struct kretprobe_instance *ri,
 				struct pt_regs *regs)
 {
-	long ret;
-	struct new_utsname __user *uname_buf;
+	struct kasumi_uname_kretprobe_data *data = (void *)ri->data;
+	struct new_utsname __user *uname_buf = data->buf;
 	struct new_utsname kname;
-
-	(void)ri;
+	long ret;
 
 	if (!READ_ONCE(kasumi_uname_enabled))
 		return 0;
@@ -233,8 +265,6 @@ static int kasumi_uname_krp_ret(struct kretprobe_instance *ri,
 	if (ret != 0)
 		return 0;
 
-	/* First argument is the output buffer */
-	uname_buf = (struct new_utsname __user *)KASUMI_REG0(regs);
 	if (!uname_buf)
 		return 0;
 
@@ -251,6 +281,8 @@ static int kasumi_uname_krp_ret(struct kretprobe_instance *ri,
 
 static struct kretprobe kasumi_uname_krp = {
 	.handler = kasumi_uname_krp_ret,
+	.entry_handler = kasumi_uname_krp_entry,
+	.data_size = sizeof(struct kasumi_uname_kretprobe_data),
 	.maxactive = 64,
 };
 
@@ -356,14 +388,32 @@ int kasumi_prop_del_rule(const char *name)
 
 int kasumi_uname_set_override(struct kasumi_uname_override *arg)
 {
-	if (!arg)
+	const u32 allowed = KSM_UTS_SYSNAME | KSM_UTS_NODENAME |
+			    KSM_UTS_RELEASE | KSM_UTS_VERSION | KSM_UTS_MACHINE;
+	struct kasumi_uname_override copy;
+
+	if (!arg || (arg->flags & ~allowed))
 		return -EINVAL;
 
+	copy = *arg;
+	copy.sysname[KSM_UTS_FIELD_MAX - 1] = '\0';
+	copy.nodename[KSM_UTS_FIELD_MAX - 1] = '\0';
+	copy.release[KSM_UTS_FIELD_MAX - 1] = '\0';
+	copy.version[KSM_UTS_FIELD_MAX - 1] = '\0';
+	copy.machine[KSM_UTS_FIELD_MAX - 1] = '\0';
+
 	spin_lock(&kasumi_uname_lock);
-	memcpy(&kasumi_uname_config, arg, sizeof(kasumi_uname_config));
-	WRITE_ONCE(kasumi_uname_enabled, arg->flags != 0);
+	memcpy(&kasumi_uname_config, &copy, sizeof(kasumi_uname_config));
 	spin_unlock(&kasumi_uname_lock);
 
+	return 0;
+}
+
+int kasumi_uname_set_enabled(bool enabled)
+{
+	if (enabled && !READ_ONCE(kasumi_uname_krp_registered))
+		return -EOPNOTSUPP;
+	WRITE_ONCE(kasumi_uname_enabled, enabled);
 	return 0;
 }
 
@@ -400,6 +450,17 @@ int kasumi_cmdline_set_override(const char *value, u32 flags)
 	return 0;
 }
 
+void kasumi_property_spoof_get_status(struct kasumi_property_spoof_status *status)
+{
+	if (!status)
+		return;
+	status->property_rules = READ_ONCE(kasumi_prop_count);
+	status->property_enabled = READ_ONCE(kasumi_prop_enabled);
+	status->uname_enabled = READ_ONCE(kasumi_uname_enabled);
+	status->cmdline_enabled = READ_ONCE(kasumi_cmdline_enabled);
+	status->uname_hook = READ_ONCE(kasumi_uname_krp_registered);
+}
+
 /* ======================================================================
  * Init / Exit
  * ====================================================================== */
@@ -422,8 +483,12 @@ int kasumi_property_spoof_init(void)
 
 	/* Install uname hook */
 	addr = kasumi_lookup_name_quiet("__arm64_sys_newuname");
-	if (!addr)
+	if (addr) {
+		kasumi_uname_wrapper = true;
+	} else {
 		addr = kasumi_lookup_name_quiet("sys_newuname");
+		kasumi_uname_wrapper = false;
+	}
 	if (addr) {
 		kasumi_uname_krp.kp.addr = (kprobe_opcode_t *)addr;
 		ret = register_kretprobe(&kasumi_uname_krp);

@@ -12,6 +12,7 @@
 #include "kasumi_runtime.h"
 
 static const char *const conflicting_modules[] = {
+    "kasumi_lkm",
     "pathmask",
     "procguard",
     "nomount",

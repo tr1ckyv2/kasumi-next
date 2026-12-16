@@ -7,13 +7,39 @@ guest must read that file and shut down before the deadline. Missing or repeated
 markers, a guest check failure, a kernel fault, a nonzero QEMU exit, or a timeout
 fail the run.
 
-A separate compile-only check asserts the API 19 transaction-result layout and
+A separate compile-only check asserts the API 20 transaction-result layout and
 state values with both C and C++ compilers. Keep the expected offsets fixed:
 if the ABI changes intentionally, review the version and compatibility before
 updating these assertions.
 
-The smoke test does **not** load Kasumi, exercise the KSMN API at runtime, establish Android
+The stock smoke test does **not** load Kasumi, exercise the KSMN API at runtime, establish Android
 GKI/KMI compatibility, or verify behavior on a phone.
+
+## Uname spoof independence regression
+
+`uname_spoof_qemu.py` is a separate persistent QEMU regression test. It boots a
+matching ARM64 GKI Image, loads `kasumi_next_lkm.ko`, and checks that uname
+spoof can be enabled, disabled and re-enabled while the VFS feature mask stays
+zero. It also checks that the override fields survive disable/enable and that
+GET_HOOKS reports the independent uname state. The guest init is compiled from
+`uname_spoof_guest.c` against the real UAPI headers and small freestanding
+headers in `guest_include/`.
+
+The kernel and module must match; build the module against the selected GKI
+kernel first. Pass a compiler that emits static ARM64 binaries. On an ARM64
+host `cc` works; on another host pass a cross compiler command.
+
+```sh
+python3 tools/qemu_smoke/uname_spoof_qemu.py \
+  --kernel /path/to/gki/Image \
+  --module /path/to/kasumi_next_lkm.ko \
+  --cc "clang --target=aarch64-linux-gnu" \
+  --log qemu-uname-spoof.log
+```
+
+It writes `qemu-uname-spoof.json` by default. A missing marker, failed guest
+check, kernel fault, nonzero exit or timeout fails the run. Unit tests for this
+runner run inside `python3 tools/offline_checks.py`.
 
 ## Run locally
 
@@ -24,8 +50,8 @@ architectures may differ; the runner uses TCG.
 
 ```sh
 python3 -m unittest discover -s tools/qemu_smoke
-cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -Isrc/include tools/qemu_smoke/api19_layout.c
-c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only -x c++ -Isrc/include tools/qemu_smoke/api19_layout.c
+cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -Isrc/include tools/qemu_smoke/api20_layout.c
+c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only -x c++ -Isrc/include tools/qemu_smoke/api20_layout.c
 python3 tools/qemu_smoke/qemu_smoke.py \
   --kernel /path/to/arm64/Image --busybox /path/to/arm64/busybox \
   --log qemu-smoke.log

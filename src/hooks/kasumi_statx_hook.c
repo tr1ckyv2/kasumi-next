@@ -198,6 +198,32 @@ static struct kretprobe kasumi_statx_sys_krp = {
 };
 
 static bool kasumi_statx_sys_registered;
+static DEFINE_MUTEX(kasumi_statx_hook_lock);
+
+/* Keep the syscall kretprobe out of the hot path until the feature is
+ * enabled. A kretprobe on arm64 traps every statx() call through the
+ * kprobe BRK handler even when its handler has nothing to do. */
+void kasumi_statx_hook_sync(void)
+{
+	bool want;
+
+	if (!kasumi_statx_sys_krp.kp.addr)
+		return;
+	mutex_lock(&kasumi_statx_hook_lock);
+	want = kasumi_feature_active(KSM_FEATURE_STATX_OVERRIDE) &&
+	       READ_ONCE(kasumi_statx_clear_mask) != 0;
+	if (want && !kasumi_statx_sys_registered) {
+		if (!register_kretprobe(&kasumi_statx_sys_krp)) {
+			kasumi_statx_sys_registered = true;
+			pr_info("Kasumi Next: statx hook registered\n");
+		}
+	} else if (!want && kasumi_statx_sys_registered) {
+		unregister_kretprobe(&kasumi_statx_sys_krp);
+		kasumi_statx_sys_registered = false;
+		pr_info("Kasumi Next: statx hook unregistered\n");
+	}
+	mutex_unlock(&kasumi_statx_hook_lock);
+}
 
 /* ======================================================================
  * Policy configuration
@@ -208,6 +234,7 @@ int kasumi_statx_set_policy(u32 clear_mask)
 	clear_mask &= (STATX_ATTR_MOUNT_ROOT | STATX_ATTR_MOUNT_POINT);
 	WRITE_ONCE(kasumi_statx_clear_mask, clear_mask);
 
+	kasumi_statx_hook_sync();
 	pr_info("Kasumi Next: statx override policy set: clear_mask=0x%08x\n",
 		clear_mask);
 	return 0;
@@ -218,6 +245,11 @@ u32 kasumi_statx_get_policy(void)
 	return READ_ONCE(kasumi_statx_clear_mask);
 }
 
+bool kasumi_statx_hook_ready(void)
+{
+	return READ_ONCE(kasumi_statx_sys_registered);
+}
+
 /* ======================================================================
  * Init / Exit
  * ====================================================================== */
@@ -225,7 +257,6 @@ u32 kasumi_statx_get_policy(void)
 int kasumi_statx_hook_init(void)
 {
 	unsigned long addr;
-	int ret;
 
 	/* Default policy: clear STATX_ATTR_MOUNT_ROOT */
 	kasumi_statx_clear_mask = STATX_ATTR_MOUNT_ROOT;
@@ -238,14 +269,8 @@ int kasumi_statx_hook_init(void)
 
 	if (addr) {
 		kasumi_statx_sys_krp.kp.addr = (kprobe_opcode_t *)addr;
-		ret = register_kretprobe(&kasumi_statx_sys_krp);
-		if (!ret) {
-			kasumi_statx_sys_registered = true;
-			pr_info("Kasumi Next: statx hook installed (kretprobe)\n");
-			return 0;
-		}
-		pr_warn("Kasumi Next: statx kretprobe registration failed: %d\n",
-			ret);
+		pr_info("Kasumi Next: statx hook prepared (registered on demand)\n");
+		return 0;
 	}
 
 	pr_warn("Kasumi Next: statx hook not installed (no target symbol found)\n");

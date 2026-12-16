@@ -771,7 +771,8 @@ void kasumi_policy_shutdown_locked(void)
 }
 
 static KASUMI_NOCFI enum kasumi_policy_scope
-kasumi_policy_scope_for_uid(uid_t uid, bool require_enabled)
+kasumi_policy_evaluate_uid(uid_t uid, bool require_enabled,
+			   struct kasumi_policy_check_arg *details)
 {
 	struct kasumi_policy_snapshot *policy;
 	struct kasumi_policy_runtime runtime;
@@ -779,26 +780,11 @@ kasumi_policy_scope_for_uid(uid_t uid, bool require_enabled)
 	u32 owner;
 	u32 flags;
 	enum kasumi_policy_scope scope = KASUMI_POLICY_SCOPE_NONE;
+	bool enabled = kasumi_config_enabled();
 	bool allow_gate = true;
 	bool denied = false;
-
-	/* Provider/list state is published by SET_ENABLED; a disabled provider
-	 * projects nothing for anyone. */
-	if (require_enabled && !kasumi_config_enabled())
-		return KASUMI_POLICY_SCOPE_NONE;
-	/* Non-app, non-isolated UIDs -- system_server, init, native daemons, root,
-	 * shell -- default to VIEW so the system actually applies the module: PMS
-	 * and the OverlayManager must scan and enable a redirected priv-app / RRO,
-	 * init reads module files at boot, and so on. A detector cannot obtain a
-	 * system/root/shell UID, so there is no concealment need here; app and
-	 * isolated UIDs continue through the per-observer policy below. */
-	if (!kasumi_uid_is_app(uid) && !kasumi_uid_is_isolated(uid))
-		return KASUMI_POLICY_SCOPE_VIEW;
-	/* Isolated app processes always receive concealment, independently of
-	 * their transient UID and of any host-app allow/deny list.
-	 */
-	if (kasumi_uid_is_isolated(uid))
-		return KASUMI_POLICY_SCOPE_SPOOF;
+	bool app = kasumi_uid_is_app(uid);
+	bool isolated = kasumi_uid_is_isolated(uid);
 
 	rcu_read_lock();
 	policy = kasumi_policy_read_at(kasumi_rules_generation(), &runtime);
@@ -806,48 +792,98 @@ kasumi_policy_scope_for_uid(uid_t uid, bool require_enabled)
 	flags = policy ? policy->flags : 0;
 	owner = configured_owner == KSM_POLICY_OWNER_AUTO ?
 		runtime.owner : configured_owner;
+	if (details) {
+		details->owner = configured_owner;
+		details->effective_owner =
+			kasumi_policy_validate_effective_owner(configured_owner);
+		details->flags = flags;
+		details->enabled = enabled;
+		details->in_allow = policy &&
+			(flags & KSM_POLICY_FLAG_USE_ALLOW_UIDS) &&
+			xa_load(&policy->allow_uids, uid) != NULL;
+		details->in_deny = policy &&
+			(flags & KSM_POLICY_FLAG_USE_DENY_UIDS) &&
+			xa_load(&policy->deny_uids, uid) != NULL;
+		details->provider_live = 0;
+		details->provider_result = -1;
+	}
+	/* Keep the live provider answer visible to the diagnostic even when
+	 * the module is disabled or an allow/deny gate later overrides scope. */
+	if (app && !(configured_owner == KSM_POLICY_OWNER_AUTO &&
+		     !runtime.spoof_allowed)) {
+		switch (owner) {
+		case KSM_POLICY_OWNER_KERNELSU: {
+			kasumi_ksu_uid_should_umount_fn provider;
 
+			if (!(runtime.root_mask & KASUMI_ROOT_KSU))
+				break;
+			provider = runtime.ksu;
+			if (!provider)
+				break;
+			scope = provider(uid) ? KASUMI_POLICY_SCOPE_SPOOF :
+				KASUMI_POLICY_SCOPE_VIEW;
+			if (details) {
+				details->provider_live = 1;
+				details->provider_result =
+					scope == KASUMI_POLICY_SCOPE_SPOOF ? 1 : 0;
+			}
+			break;
+		}
+		case KSM_POLICY_OWNER_APATCH: {
+			int (*provider)(uid_t uid) = runtime.apatch;
+			int excluded;
+
+			if (!(runtime.root_mask & KASUMI_ROOT_APATCH) ||
+			    !provider)
+				break;
+			excluded = provider(uid);
+			scope = excluded ? KASUMI_POLICY_SCOPE_SPOOF :
+				KASUMI_POLICY_SCOPE_VIEW;
+			if (details) {
+				details->provider_live = 1;
+				details->provider_result = excluded ? 1 : 0;
+			}
+			break;
+		}
+		case KSM_POLICY_OWNER_MANUAL:
+			/* Manual policy has no inverse provider set. Its explicit
+			 * allow list names spoof targets.
+			 */
+			if (flags & KSM_POLICY_FLAG_USE_ALLOW_UIDS)
+				scope = KASUMI_POLICY_SCOPE_SPOOF;
+			break;
+		default:
+			break;
+		}
+	}
+	/* Provider/list state is published by SET_ENABLED; a disabled provider
+	 * projects nothing for anyone. The live provider answer stays visible in
+	 * the diagnostic details, but the effective scope is always NONE. */
+	if (require_enabled && !enabled) {
+		scope = KASUMI_POLICY_SCOPE_NONE;
+		goto out;
+	}
+	/* Non-app, non-isolated UIDs -- system_server, init, native daemons, root,
+	 * shell -- default to VIEW so the system actually applies the module: PMS
+	 * and the OverlayManager must scan and enable a redirected priv-app / RRO,
+	 * init reads module files at boot, and so on. A detector cannot obtain a
+	 * system/root/shell UID, so there is no concealment need here; app and
+	 * isolated UIDs continue through the per-observer policy below. */
+	if (!app && !isolated) {
+		scope = KASUMI_POLICY_SCOPE_VIEW;
+		goto out;
+	}
+	/* Isolated app processes always receive concealment, independently of
+	 * their transient UID and of any host-app allow/deny list.
+	 */
+	if (isolated) {
+		scope = KASUMI_POLICY_SCOPE_SPOOF;
+		goto out;
+	}
 	/* AUTO is valid only when root detection selected one supported provider. */
 	if (configured_owner == KSM_POLICY_OWNER_AUTO &&
 	    !runtime.spoof_allowed)
 		goto out;
-
-	switch (owner) {
-	case KSM_POLICY_OWNER_KERNELSU: {
-		kasumi_ksu_uid_should_umount_fn provider;
-
-		if (!(runtime.root_mask & KASUMI_ROOT_KSU))
-			break;
-		provider = runtime.ksu;
-		if (!provider)
-			break;
-		scope = provider(uid) ? KASUMI_POLICY_SCOPE_SPOOF :
-			KASUMI_POLICY_SCOPE_VIEW;
-		break;
-	}
-	case KSM_POLICY_OWNER_APATCH: {
-		int (*provider)(uid_t uid) = runtime.apatch;
-
-		if ((runtime.root_mask & KASUMI_ROOT_APATCH) &&
-		    provider)
-			scope = provider(uid) != 0 ?
-				KASUMI_POLICY_SCOPE_SPOOF : KASUMI_POLICY_SCOPE_VIEW;
-		break;
-	}
-	case KSM_POLICY_OWNER_MANUAL:
-		/* Manual policy has no inverse provider set. Its explicit allow
-		 * list therefore names spoof targets and never implicitly grants a
-		 * virtual view to every other application.
-		 */
-		if (flags & KSM_POLICY_FLAG_USE_ALLOW_UIDS)
-			scope = KASUMI_POLICY_SCOPE_SPOOF;
-		break;
-	case KSM_POLICY_OWNER_DISABLED:
-	case KSM_POLICY_OWNER_MAGISK:
-	case KSM_POLICY_OWNER_AUTO:
-	default:
-		break;
-	}
 
 	/* MANUAL is fail-closed without an explicit allow policy. */
 	if (owner == KSM_POLICY_OWNER_MANUAL &&
@@ -860,9 +896,25 @@ kasumi_policy_scope_for_uid(uid_t uid, bool require_enabled)
 	if ((flags & KSM_POLICY_FLAG_USE_DENY_UIDS) && policy)
 		denied = xa_load(&policy->deny_uids, uid) != NULL;
 
+	if (!allow_gate || denied)
+		scope = KASUMI_POLICY_SCOPE_NONE;
 out:
 	rcu_read_unlock();
-	return allow_gate && !denied ? scope : KASUMI_POLICY_SCOPE_NONE;
+	return scope;
+}
+
+static KASUMI_NOCFI enum kasumi_policy_scope
+kasumi_policy_scope_for_uid(uid_t uid, bool require_enabled)
+{
+	return kasumi_policy_evaluate_uid(uid, require_enabled, NULL);
+}
+
+void kasumi_policy_check_uid(struct kasumi_policy_check_arg *check)
+{
+	if (!check)
+		return;
+	check->scope = (u32)kasumi_policy_evaluate_uid((uid_t)check->uid, true,
+						check);
 }
 
 KASUMI_NOCFI enum kasumi_policy_scope kasumi_policy_current_scope(void)

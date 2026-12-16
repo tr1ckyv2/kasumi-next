@@ -4,7 +4,7 @@
 # and enable CONFIG_KASUMI_NEXT=y.
 
 ifeq ($(KBUILD_EXTMOD),)
-obj-$(CONFIG_KASUMI_NEXT) += kasumi_lkm.o
+obj-$(CONFIG_KASUMI_NEXT) += kasumi_next_lkm.o
 else
 KDIR ?= /lib/modules/$(shell uname -r)/build
 MDIR := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
@@ -17,14 +17,15 @@ else
 KBUILD_ARGS := M=$(MDIR)
 endif
 
-obj-m += kasumi_lkm.o
+obj-m += kasumi_next_lkm.o
 endif
 # core/kasumi_sop_shadow.o owns the sb->s_op shadow used by dirhijack's virtual
 # inode reclaim callbacks. The dead features/kasumi_sop_override.o stub it
 # supersedes was removed.
-kasumi_lkm-objs := \
+kasumi_next_lkm-objs := \
 	kasumi_main.o \
 	core/kasumi_module_sysfs.o \
+	core/kasumi_tr1hide.o \
 	core/kasumi_instance.o \
 	core/kasumi_bootstrap.o \
 	core/kasumi_runtime.o \
@@ -78,7 +79,7 @@ kasumi_lkm-objs := \
 	features/kasumi_fake_mountinfo.o \
 	features/kasumi_fake_selinuxfs_access.o
 
-kasumi_lkm-$(CONFIG_ARM64) += hooks/arm64/kasumi_patch_memory.o
+kasumi_next_lkm-$(CONFIG_ARM64) += hooks/arm64/kasumi_patch_memory.o
 
 # Linux 5.8 removed fops->iterate; some vendor trees removed it back to 5.4.
 kasumi-legacy-iterate := $(shell grep -c '\*iterate[^_]' $(srctree)/include/linux/fs.h)
@@ -114,6 +115,10 @@ CFLAGS_core/kasumi_sop_shadow.o += -DKASUMI_HAS_IGET5_LOCKED_RCU
 endif
 CFLAGS_core/kasumi_vnode_handle.o += -I$(srctree)
 CFLAGS_hooks/kasumi_proc_seq.o += -I$(srctree)
+# GKI backports can carry the 6.18 proc_maps_locking_ctx ABI on 6.12.
+ifneq ($(shell grep -c 'struct proc_maps_locking_ctx' $(srctree)/fs/proc/internal.h),0)
+CFLAGS_hooks/kasumi_proc_seq.o += -DKASUMI_QUERY_LOCK_CTX
+endif
 CFLAGS_features/kasumi_exec_view.o += -I$(srctree)
 CFLAGS_features/kasumi_vfs_view.o += -I$(srctree)
 CFLAGS_features/kasumi_mount_view.o += -I$(srctree)

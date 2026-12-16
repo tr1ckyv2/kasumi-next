@@ -168,3 +168,29 @@ Exit in reverse order.
 | `/proc/self/map_files/` readlink | d_path Cleanup |
 | Module mount table entries | Whiteout |
 | Overlapping module rules | Conflict Resolver |
+
+## Tr1Hook/tr1zygisk hiding defaults
+
+`kernel_lkm` retires its own `/sys/module/kernel_lkm` tree during module init
+through `kernel_lkm/src/module_sysfs.c`. Kasumi Next owns the central hiding view
+for the rest of the Tr1Hook stack:
+
+- `/proc/modules` and `/proc/kallsyms` entries for `kernel_lkm` are filtered by
+  `src/core/kasumi_tr1hide.c` through the native `seq_file` adapter.
+- Managed hide rules cover `/dev/gki_linker`, `/sys/class/misc/gki_linker`,
+  `/sys/module/kernel_lkm`, `/data/adb/gki_linker` and
+  `/data/adb/gki_linker/views`. Rules created before a path exists are bound
+  when the path appears and are preserved across user `CLEAR_ALL`; deleting a
+  built-in rule returns `-EPERM`.
+- Process camouflage also treats `gki_linker`, `tr1hook`, `tr1hookd` and
+  `kernel_lkm` process names as self-processes when the process camouflage
+  feature is enabled.
+
+All of these defaults require Kasumi Next to be enabled. The module,
+kallsyms and process-name defaults apply to every reader regardless of UID.
+The managed hide rules use `flags=0`, so they follow the ordinary hide policy:
+paths are hidden from non-privileged/app readers, while UID 0, the Kasumi
+control caller and the daemon keep the real entries so the Tr1Hook broker can
+open `/dev/gki_linker` and manage the view root. Use a rule with
+`KSM_RULE_BYPASS_POLICY` when hiding from every observer, including privileged
+processes, is required.

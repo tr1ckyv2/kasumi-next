@@ -13,6 +13,8 @@
 #include "kasumi_maps_rules.h"
 #include "kasumi_path_policy.h"
 #include "kasumi_proc_seq.h"
+#include "kasumi_process_camo.h"
+#include "kasumi_statx_hook.h"
 #include "kasumi_mount_view.h"
 #include "kasumi_vfs_view.h"
 #include "kasumi_fake_selinuxfs_access.h"
@@ -381,6 +383,8 @@ void kasumi_batch_finish(struct kasumi_batch *batch, bool publish)
 		WRITE_ONCE(kasumi_debug_enabled, batch->settings.debug);
 		smp_store_release(&kasumi_enabled, batch->settings.enabled);
 		smp_store_release(&kasumi_publishing_batch, NULL);
+		kasumi_process_camo_sync();
+		kasumi_statx_hook_sync();
 	}
 	mutex_lock(&kasumi_config_mutex);
 	list_for_each_entry_safe(life, next, &batch->changes, batch_node) {

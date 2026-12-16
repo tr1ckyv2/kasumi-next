@@ -19,6 +19,7 @@ struct managed_hide_rule {
 	u64 generation;
 	u64 processed;
 	bool deleting;
+	bool builtin;
 	u32 state;
 	u32 flags;
 	int error;
@@ -231,6 +232,72 @@ bool kasumi_hide_rules_available(void)
 	return true;
 }
 
+int kasumi_hide_rules_upsert_builtin(const char *path, u32 flags)
+{
+	struct managed_hide_rule *rule, *match = NULL;
+	const char *slash;
+	int ret = 0;
+
+	if (!path || path[0] != '/')
+		return -EINVAL;
+	slash = strrchr(path, '/');
+	if (!slash || !slash[1] || strlen(slash + 1) > NAME_MAX ||
+	    !strcmp(slash + 1, ".") || !strcmp(slash + 1, ".."))
+		return -EINVAL;
+	if (!kasumi_hide_rules_available())
+		return -EOPNOTSUPP;
+
+	mutex_lock(&kasumi_mutation_mutex);
+	if (hide_stopping) {
+		ret = -ESHUTDOWN;
+		goto out;
+	}
+	list_for_each_entry(rule, &hide_rules, list) {
+		if (!strcmp(rule->path, path)) {
+			match = rule;
+			break;
+		}
+	}
+	if (!match) {
+		if (hide_next_id == U64_MAX) {
+			ret = -EOVERFLOW;
+			goto out;
+		}
+		match = kzalloc(sizeof(*match) + strlen(path) + 1, GFP_KERNEL);
+		if (!match) {
+			ret = -ENOMEM;
+			goto out;
+		}
+		match->parent = kstrndup(path,
+					 slash == path ? 1 : slash - path,
+					 GFP_KERNEL);
+		if (!match->parent) {
+			kfree(match);
+			ret = -ENOMEM;
+			goto out;
+		}
+		strcpy(match->path, path);
+		match->name = match->path + (slash - path) + 1;
+		match->id = ++hide_next_id;
+		refcount_set(&match->refs, 1);
+		INIT_LIST_HEAD(&match->pending);
+		atomic_set(&match->dirty_queued, 0);
+		list_add_tail(&match->list, &hide_rules);
+	}
+	match->builtin = true;
+	if (match->flags != flags) {
+		match->state = KSM_USER_HIDE_PENDING;
+		match->error = 0;
+	}
+	match->flags = flags;
+	match->generation++;
+	match->processed = 0;
+	hide_rule_event(match);
+out:
+	mutex_unlock(&kasumi_mutation_mutex);
+	return ret;
+}
+
 void kasumi_hide_rules_changed(void)
 {
 	if (hide_initialized)
@@ -254,8 +321,26 @@ void kasumi_hide_rules_clear(void)
 	struct managed_hide_rule *rule, *tmp;
 
 	atomic64_inc(&hide_event_seq);
-	list_for_each_entry_safe (rule, tmp, &hide_rules, list)
+	list_for_each_entry_safe (rule, tmp, &hide_rules, list) {
+		/* Built-in Tr1Hook rules survive user clears; drop the old
+		 * dirhijack binding and watchers so CLEAR_ALL can tear down
+		 * dirhijack and the worker rebinds them afterwards. Module
+		 * exit sets hide_stopping and removes everything.
+		 */
+		if (rule->builtin && !hide_stopping) {
+			list_del_init(&rule->pending);
+			kasumi_hide_events_unwatch(rule->watches);
+			rule->watches = NULL;
+			kasumi_dirhijack_hide_put(rule->binding);
+			rule->binding = NULL;
+			rule->generation++;
+			rule->processed = 0;
+			rule->state = KSM_USER_HIDE_PENDING;
+			rule->error = 0;
+			continue;
+		}
 		hide_remove(rule);
+	}
 	hide_drain_dirty(false);
 }
 
@@ -334,6 +419,7 @@ long kasumi_hide_rules_ioctl(unsigned int cmd, void __user *user)
 		return -ESHUTDOWN;
 	if (cmd == KSM_IOC_USER_HIDE_CLEAR) {
 		kasumi_hide_rules_clear();
+		kasumi_hide_rules_changed();
 		return 0;
 	}
 	arg = memdup_user(user, sizeof(*arg));
@@ -376,6 +462,10 @@ long kasumi_hide_rules_ioctl(unsigned int cmd, void __user *user)
 			goto out;
 		}
 		if (match) {
+			if (match->builtin) {
+				ret = -EPERM;
+				goto out;
+			}
 			if (arg->path_len && strcmp(match->path, arg->path)) {
 				ret = -ESTALE;
 				goto out;

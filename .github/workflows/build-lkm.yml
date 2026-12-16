@@ -46,7 +46,7 @@ jobs:
       - name: Merge into lkm folder
         run: |
           mkdir -p lkm
-          find . -name "*.ko" -path "*kasumi_lkm*" -exec cp {} lkm/ \;
+          find . -name "*.ko" -path "*kasumi_next_lkm*" -exec cp {} lkm/ \;
           ls -la lkm/
 
       - name: Import GPG key

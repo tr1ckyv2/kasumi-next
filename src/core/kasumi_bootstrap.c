@@ -48,6 +48,7 @@
 #include "kasumi_property_spoof.h"
 #include "kasumi_statx_hook.h"
 #include "kasumi_conflict_resolver.h"
+#include "kasumi_tr1hide.h"
 
 #ifndef KASUMI_VERSION
 #define KASUMI_VERSION "0.1.0-dev"
@@ -453,6 +454,7 @@ int kasumi_bootstrap_init(void)
 	else
 		pr_warn("kasumi: statx override unavailable\n");
 	(void)kasumi_conflict_resolver_init();
+	(void)kasumi_tr1hide_init();
 
 	if (kasumi_bootstrap_quiesce_supported()) {
 		__module_get(THIS_MODULE);
@@ -540,6 +542,7 @@ void kasumi_bootstrap_exit(void)
 	kasumi_vnode_fops_exit();
 
 	/* Reverse of the hiding/evasion init order. */
+	kasumi_tr1hide_exit();
 	kasumi_conflict_resolver_exit();
 	kasumi_statx_hook_exit();
 	kasumi_property_spoof_exit();

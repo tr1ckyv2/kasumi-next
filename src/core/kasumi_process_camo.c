@@ -111,7 +111,13 @@ static const char *kasumi_camo_self_names[] = {
 	"kasumi",
 	"ksm",
 	"kasumi_lkm",
+	"kasumi_next_lkm",
 	"kasumictl",
+	/* Tr1Hook/tr1zygisk userspace helper and broker names. */
+	"gki_linker",
+	"tr1hook",
+	"tr1hookd",
+	"kernel_lkm",
 	NULL
 };
 
@@ -286,6 +292,9 @@ static int kasumi_camo_krp_get_task_comm_entry(struct kretprobe_instance *ri,
 	struct kasumi_camo_krp_data *data = (void *)ri->data;
 	struct task_struct *task;
 
+	if (!kasumi_feature_active(KSM_FEATURE_PROCESS_CAMO) ||
+	    !READ_ONCE(kasumi_camo_enabled))
+		return 1;
 	/*
 	 * Save the entry-time task argument. Kretprobe return handlers see
 	 * return-time registers, where the original argument registers are
@@ -415,13 +424,54 @@ int kasumi_camo_del_rule(struct kasumi_camo_rule *arg)
 }
 
 /* ======================================================================
+ * Runtime status
+ * ====================================================================== */
+
+int kasumi_process_camo_rule_count(void)
+{
+	return READ_ONCE(kasumi_camo_count);
+}
+
+bool kasumi_process_camo_hook_ready(void)
+{
+	return READ_ONCE(kasumi_camo_gtc_registered);
+}
+
+/* ======================================================================
  * Init / Exit
  * ====================================================================== */
+
+static DEFINE_MUTEX(kasumi_camo_hook_lock);
+
+/* Register the __get_task_comm kretprobe only while process camouflage is
+ * actually enabled. It runs on a very hot kernel path, and an idle kretprobe
+ * still costs a trap on every call. */
+void kasumi_process_camo_sync(void)
+{
+	bool want;
+
+	if (!kasumi_camo_krp_gtc.kp.addr)
+		return;
+	mutex_lock(&kasumi_camo_hook_lock);
+	want = kasumi_feature_active(KSM_FEATURE_PROCESS_CAMO) &&
+	       READ_ONCE(kasumi_camo_enabled);
+	if (want && !kasumi_camo_gtc_registered) {
+		if (!register_kretprobe(&kasumi_camo_krp_gtc)) {
+			kasumi_camo_gtc_registered = true;
+			pr_info("Kasumi Next: camo %s hook registered\n",
+				kasumi_camo_gtc_legacy ? "get_task_comm" : "__get_task_comm");
+		}
+	} else if (!want && kasumi_camo_gtc_registered) {
+		unregister_kretprobe(&kasumi_camo_krp_gtc);
+		kasumi_camo_gtc_registered = false;
+		pr_info("Kasumi Next: camo get_task_comm hook unregistered\n");
+	}
+	mutex_unlock(&kasumi_camo_hook_lock);
+}
 
 int kasumi_process_camo_init(void)
 {
 	unsigned long addr;
-	int ret;
 
 	hash_init(kasumi_camo_table);
 	kasumi_camo_count = 0;
@@ -441,14 +491,8 @@ int kasumi_process_camo_init(void)
 	}
 	if (addr) {
 		kasumi_camo_krp_gtc.kp.addr = (kprobe_opcode_t *)addr;
-		ret = register_kretprobe(&kasumi_camo_krp_gtc);
-		if (!ret) {
-			kasumi_camo_gtc_registered = true;
-			pr_info("Kasumi Next: camo %s hook installed\n",
-				kasumi_camo_gtc_legacy ? "get_task_comm" : "__get_task_comm");
-		} else {
-			pr_warn("Kasumi Next: camo get_task_comm hook failed: %d\n", ret);
-		}
+		pr_info("Kasumi Next: camo %s hook prepared (registered on demand)\n",
+			kasumi_camo_gtc_legacy ? "get_task_comm" : "__get_task_comm");
 	} else {
 		pr_info("Kasumi Next: __get_task_comm not resolvable, camo probe skipped\n");
 	}
@@ -465,10 +509,12 @@ void kasumi_process_camo_exit(void)
 
 	WRITE_ONCE(kasumi_camo_enabled, false);
 
+	mutex_lock(&kasumi_camo_hook_lock);
 	if (kasumi_camo_gtc_registered) {
 		unregister_kretprobe(&kasumi_camo_krp_gtc);
 		kasumi_camo_gtc_registered = false;
 	}
+	mutex_unlock(&kasumi_camo_hook_lock);
 
 	spin_lock(&kasumi_camo_lock);
 	hash_for_each_safe(kasumi_camo_table, bkt, tmp, entry, node) {

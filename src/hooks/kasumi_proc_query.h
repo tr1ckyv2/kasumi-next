@@ -21,7 +21,7 @@ static void (*kasumi_query_name)(struct vm_area_struct *, const struct path **,
 static int (*kasumi_query_build_id)(struct file *, unsigned char *, __u32 *);
 static int (*kasumi_query_build_id_vma)(struct vm_area_struct *,
 					unsigned char *, __u32 *);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+#if defined(KASUMI_QUERY_LOCK_CTX) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
 static struct vm_area_struct *(*kasumi_query_match)(
 	struct proc_maps_locking_ctx *, unsigned long, u32);
 static void (*kasumi_query_unlock)(struct proc_maps_locking_ctx *);
@@ -32,7 +32,7 @@ static struct vm_area_struct *(*kasumi_query_match)(
 static void (*kasumi_query_unlock)(struct mm_struct *, struct vm_area_struct *);
 #endif
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
+#if !defined(KASUMI_QUERY_LOCK_CTX) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
 static int kasumi_query_lock_mm(struct mm_struct *mm)
 {
 	return mmap_read_lock_killable(mm);
@@ -57,7 +57,7 @@ kasumi_query_execute(struct file *file, void __user *argument,
 	int build_id_error = -ENOENT;
 	__u64 user_size;
 	int error;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+#if defined(KASUMI_QUERY_LOCK_CTX) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
 	struct proc_maps_locking_ctx locking = {};
 #endif
 
@@ -77,14 +77,14 @@ kasumi_query_execute(struct file *file, void __user *argument,
 		return -EINVAL;
 	if (!private || private->inode != file_inode(file))
 		return -EOPNOTSUPP;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+#if defined(KASUMI_QUERY_LOCK_CTX) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
 	mm = private->lock_ctx.mm;
 #else
 	mm = private->mm;
 #endif
 	if (!mm || !mmget_not_zero(mm))
 		return -ESRCH;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+#if defined(KASUMI_QUERY_LOCK_CTX) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
 	locking.mm = mm;
 #ifdef CONFIG_PER_VMA_LOCK
 	error = 0;
@@ -98,7 +98,7 @@ kasumi_query_execute(struct file *file, void __user *argument,
 		mmput(mm);
 		return error;
 	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+#if defined(KASUMI_QUERY_LOCK_CTX) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
 	vma = kasumi_query_match(&locking, query.query_addr, query.query_flags);
 #else
 	vma = kasumi_query_match(mm, query.query_addr, query.query_flags);
@@ -189,7 +189,7 @@ kasumi_query_execute(struct file *file, void __user *argument,
 	}
 	error = 0;
 unlock:
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+#if defined(KASUMI_QUERY_LOCK_CTX) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
 	kasumi_query_unlock(&locking);
 #else
 	kasumi_query_unlock(mm, vma);
@@ -281,7 +281,7 @@ static int kasumi_query_resolve(void)
 		(void *)kasumi_lookup_callable_quiet("query_matching_vma");
 	kasumi_query_unlock =
 		(void *)kasumi_lookup_callable_quiet("query_vma_teardown");
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
+#if !defined(KASUMI_QUERY_LOCK_CTX) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
 	kasumi_query_lock =
 		(void *)kasumi_lookup_callable_quiet("query_vma_setup");
 	if (!kasumi_query_lock)

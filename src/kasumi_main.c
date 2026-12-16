@@ -37,7 +37,7 @@ MODULE_IMPORT_NS(ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_
 #endif
 #endif
 
-static int __init kasumi_lkm_init(void)
+static int __init kasumi_next_lkm_init(void)
 {
 	int ret = kasumi_bootstrap_init();
 
@@ -50,7 +50,7 @@ static int __init kasumi_lkm_init(void)
 }
 
 #ifdef MODULE
-static void __exit kasumi_lkm_exit(void)
+static void __exit kasumi_next_lkm_exit(void)
 {
 	kasumi_bootstrap_exit();
 	kasumi_instance_exit();
@@ -58,7 +58,7 @@ static void __exit kasumi_lkm_exit(void)
 }
 #endif
 
-module_init(kasumi_lkm_init);
+module_init(kasumi_next_lkm_init);
 #ifdef MODULE
-module_exit(kasumi_lkm_exit);
+module_exit(kasumi_next_lkm_exit);
 #endif
