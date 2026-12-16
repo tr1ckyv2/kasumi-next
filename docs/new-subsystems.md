@@ -186,5 +186,11 @@ for the rest of the Tr1Hook stack:
   `kernel_lkm` process names as self-processes when the process camouflage
   feature is enabled.
 
-All of these defaults require Kasumi Next to be enabled. They apply to every
-reader regardless of UID, including privileged processes.
+All of these defaults require Kasumi Next to be enabled. The module,
+kallsyms and process-name defaults apply to every reader regardless of UID.
+The managed hide rules use `flags=0`, so they follow the ordinary hide policy:
+paths are hidden from non-privileged/app readers, while UID 0, the Kasumi
+control caller and the daemon keep the real entries so the Tr1Hook broker can
+open `/dev/gki_linker` and manage the view root. Use a rule with
+`KSM_RULE_BYPASS_POLICY` when hiding from every observer, including privileged
+processes, is required.

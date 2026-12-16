@@ -205,6 +205,7 @@ static void (*kasumi_dh_native_add)(struct dentry *, struct inode *);
 #endif
 
 #define KASUMI_DH_DOP_AUTO_RETIRE	0
+#define KASUMI_DH_DOP_KEEP_HASHED	1
 
 static void kasumi_dh_reap_dops_workfn(struct work_struct *work);
 static DECLARE_WORK(kasumi_dh_reap_dops_work,
@@ -246,6 +247,27 @@ static struct kasumi_dh_iop *kasumi_dh_iop_of(const struct inode *inode)
 	if (iop && iop->lookup == kasumi_dh_lookup)
 		return container_of(iop, struct kasumi_dh_iop, fake_iop);
 	return NULL;
+}
+
+/*
+ * tmpfs/ramfs and other dcache-backed simple_lookup filesystems keep their
+ * directory entries in the dentry cache itself.  Unhashing a live positive
+ * dentry there destroys the visible entry for good, so hide transitions on
+ * these filesystems must keep the positive dentry hashed and change only the
+ * per-observer revalidate result.
+ */
+static bool kasumi_dh_dir_simple_lookup(const struct kasumi_dh_dir *dir)
+{
+	const struct inode_operations *orig;
+
+	if (!dir || !dir->iop_meta)
+		return false;
+	orig = READ_ONCE(dir->iop_meta->orig_iop);
+	if (!orig || !orig->lookup)
+		return false;
+	return orig->lookup == simple_lookup ||
+	       (unsigned long)orig->lookup == kasumi_dh_simple_lookup_raw ||
+	       (unsigned long)orig->lookup == kasumi_dh_simple_lookup_callable;
 }
 
 static void kasumi_dh_child_link(struct kasumi_dh_dir *dir,
@@ -955,8 +977,17 @@ static int KASUMI_NOCFI kasumi_dh_revalidate_inner(
 	}
 	/* hide */
 	if (sees) {
-		if (inode)
+		if (inode) {
+			/* On dcache-backed simple filesystems (tmpfs/ramfs),
+			 * invalidating a positive dentry (return 0) would unhash
+			 * the only copy of the directory entry.  A negative
+			 * revalidate result still hides the name from this
+			 * observer and leaves the shared positive dentry hashed
+			 * for privileged observers and later unhide. */
+			if (kasumi_dh_dir_simple_lookup(dn))
+				return -ENOENT;
 			return 0;
+		}
 		if (!synthetic_negative)
 			*chain_orig = true;
 		return 1; /* valid negative */
@@ -988,7 +1019,12 @@ kasumi_dh_revalidate(struct inode *dir, const struct qstr *name,
 	dm = kasumi_dh_dop_lookup_rcu(dentry);
 	rcu_read_unlock();
 	if (!dm) {
-		ret = 0;
+		/* A stale shadow d_op load can reach this wrapper after the
+		 * meta is withdrawn.  Do not invalidate a real positive dentry:
+		 * that would unhash the only directory entry on a simple
+		 * filesystem. */
+		struct inode *inode = READ_ONCE(dentry->d_inode);
+		ret = inode && !kasumi_vnode_is_ours(inode) ? 1 : 0;
 		goto out;
 	}
 	ret = kasumi_dh_revalidate_inner(dm, dir, name, dentry, flags,
@@ -1018,7 +1054,10 @@ kasumi_dh_revalidate(struct dentry *dentry, unsigned int flags)
 	dm = kasumi_dh_dop_lookup_rcu(dentry);
 	rcu_read_unlock();
 	if (!dm) {
-		ret = 0;
+		/* See the 6.13 callback: keep a real positive dentry on a stale
+		 * shadow d_op load instead of invalidating its only entry. */
+		struct inode *inode = READ_ONCE(dentry->d_inode);
+		ret = inode && !kasumi_vnode_is_ours(inode) ? 1 : 0;
 		goto out;
 	}
 	ret = kasumi_dh_revalidate_inner(dm, dir, name, dentry, flags,
@@ -1126,7 +1165,7 @@ static int kasumi_dh_add_pre(struct kprobe *probe, struct pt_regs *regs)
 	return 0;
 }
 
-static int kasumi_dh_set_dentry_ops_named(struct kasumi_dh_dir *dir,
+static int kasumi_dh_set_dentry_ops_named_locked(struct kasumi_dh_dir *dir,
 	struct dentry *dentry, const struct qstr *lookup_name,
 	bool synthetic_negative, bool synthetic_inode, u64 generation,
 	u64 revision, bool rebind, bool deferred, bool *created)
@@ -1165,7 +1204,6 @@ static int kasumi_dh_set_dentry_ops_named(struct kasumi_dh_dir *dir,
 	memcpy(m->name, name, len);
 	m->name[len] = '\0';
 
-	mutex_lock(&kasumi_dh_lock);
 	if (READ_ONCE(dir->retiring)) {
 		ret = -ESHUTDOWN;
 		goto out_unlock;
@@ -1204,6 +1242,7 @@ static int kasumi_dh_set_dentry_ops_named(struct kasumi_dh_dir *dir,
 			WRITE_ONCE(existing->generation, generation);
 			WRITE_ONCE(existing->revision, revision);
 			clear_bit(KASUMI_DH_DOP_AUTO_RETIRE, &existing->state);
+			clear_bit(KASUMI_DH_DOP_KEEP_HASHED, &existing->state);
 			if (!list_empty(&existing->retire_node))
 				list_del_init(&existing->retire_node);
 			if (synthetic_inode) {
@@ -1240,15 +1279,28 @@ static int kasumi_dh_set_dentry_ops_named(struct kasumi_dh_dir *dir,
 				   m->orig_op_flags | DCACHE_OP_REVALIDATE);
 	}
 	spin_unlock(&dentry->d_lock);
-	mutex_unlock(&kasumi_dh_lock);
 	if (created)
 		*created = true;
 	return 0;
 
 out_unlock:
-	mutex_unlock(&kasumi_dh_lock);
 	dput(m->dentry);
 	kfree(m);
+	return ret;
+}
+
+static int kasumi_dh_set_dentry_ops_named(struct kasumi_dh_dir *dir,
+	struct dentry *dentry, const struct qstr *lookup_name,
+	bool synthetic_negative, bool synthetic_inode, u64 generation,
+	u64 revision, bool rebind, bool deferred, bool *created)
+{
+	int ret;
+
+	mutex_lock(&kasumi_dh_lock);
+	ret = kasumi_dh_set_dentry_ops_named_locked(dir, dentry, lookup_name,
+		synthetic_negative, synthetic_inode, generation, revision, rebind,
+		deferred, created);
+	mutex_unlock(&kasumi_dh_lock);
 	return ret;
 }
 
@@ -1279,6 +1331,7 @@ static int kasumi_dh_prepare_alias(struct kasumi_dh_dop_meta *target,
 	existing = kasumi_dh_dop_lookup_locked(alias);
 	if (existing && kasumi_dh_owns_dops(existing, READ_ONCE(alias->d_op))) {
 		clear_bit(KASUMI_DH_DOP_AUTO_RETIRE, &existing->state);
+		clear_bit(KASUMI_DH_DOP_KEEP_HASHED, &existing->state);
 		if (!list_empty(&existing->retire_node))
 			list_del_init(&existing->retire_node);
 		mutex_unlock(&kasumi_dh_lock);
@@ -1529,13 +1582,41 @@ static int kasumi_dh_splice_pre(struct kprobe *probe, struct pt_regs *regs)
 }
 
 
+/*
+ * A live positive dentry on a simple_lookup filesystem is the filesystem's
+ * only directory entry.  Keep it hashed across hide retirement and restore
+ * the original dentry operations in place after revalidators drain.
+ */
+static bool kasumi_dh_dop_keep_hashed(const struct kasumi_dh_dop_meta *m)
+{
+	struct dentry *dentry;
+	struct inode *inode;
+	bool hashed;
+
+	if (!m || !m->dir || !m->dentry)
+		return false;
+	if (!kasumi_dh_dir_simple_lookup(m->dir))
+		return false;
+	dentry = m->dentry;
+	spin_lock(&dentry->d_lock);
+	inode = READ_ONCE(dentry->d_inode);
+	hashed = !d_unhashed(dentry);
+	spin_unlock(&dentry->d_lock);
+	return inode && !kasumi_vnode_is_ours(inode) && hashed;
+}
+
 /* Keep revalidation installed until readers that found the hashed dentry have
  * drained.  A concurrent valid lookup can cancel retirement under this lock. */
 static void kasumi_dh_retire_dop_locked(struct kasumi_dh_dop_meta *m,
 					struct list_head *retired)
 {
 	set_bit(KASUMI_DH_DOP_AUTO_RETIRE, &m->state);
-	d_drop(m->dentry);
+	if (kasumi_dh_dop_keep_hashed(m)) {
+		set_bit(KASUMI_DH_DOP_KEEP_HASHED, &m->state);
+	} else {
+		clear_bit(KASUMI_DH_DOP_KEEP_HASHED, &m->state);
+		d_drop(m->dentry);
+	}
 	if (list_empty(&m->retire_node))
 		list_add_tail(&m->retire_node, retired);
 }
@@ -1553,11 +1634,14 @@ static void kasumi_dh_free_retired_dops(struct list_head *retired)
 		mutex_lock(&kasumi_dh_lock);
 		list_for_each_entry_safe(m, tmp, retired, retire_node) {
 			struct dentry *dentry = m->dentry;
+			bool keep = test_bit(KASUMI_DH_DOP_KEEP_HASHED, &m->state);
 
 			spin_lock(&dentry->d_lock);
 			/* A lookup can splice its alias after the first d_drop.
-			 * Unhash it again before starting another reader drain. */
-			if (!d_unhashed(dentry)) {
+			 * Unhash it again before starting another reader drain.
+			 * Positive dentries on simple_lookup filesystems stay
+			 * hashed: they are the filesystem's directory entry. */
+			if (!keep && !d_unhashed(dentry)) {
 				spin_unlock(&dentry->d_lock);
 				d_drop(dentry);
 				retry = true;
@@ -2513,6 +2597,7 @@ static KASUMI_NOCFI int kasumi_dh_unregister(struct path ppath,
 	LIST_HEAD(retired_dops);
 	size_t child_len = strlen(child);
 	bool had_dops;
+	bool still_governed = false;
 	int bkt;
 	if (!child_len || child_len > NAME_MAX)
 		return -EINVAL;
@@ -2556,6 +2641,8 @@ static KASUMI_NOCFI int kasumi_dh_unregister(struct path ppath,
 			if (replacement)
 				kasumi_dh_child_link(m->dir, replacement);
 		}
+		still_governed = kasumi_dh_find_child_at(
+		    m->dir, child, (u16)child_len, U64_MAX) != NULL;
 		if (c && hlist_empty(&m->dir->children))
 			dead_dir = m->dir;
 		spin_unlock(&m->dir->lock);
@@ -2564,13 +2651,17 @@ static KASUMI_NOCFI int kasumi_dh_unregister(struct path ppath,
 
 		/* A d_splice_alias path can leave more than one held dentry for
 		 * the same governed name.  Retire every matching shadow, not
-		 * only the object currently returned by d_lookup(). */
-		hash_for_each_safe(kasumi_dh_dops, bkt, htmp, dm, node)
-		{
-			if (dm->dir == m->dir && kasumi_dir_name_equal(
-				m->dir->name_parent, dm->dentry, dm->name,
-				dm->name_len, child, child_len))
-				kasumi_dh_retire_dop_locked(dm, &retired_dops);
+		 * only the object currently returned by d_lookup().  Keep the
+		 * shadow when another hide/inject child still governs the name. */
+		if (!still_governed) {
+			hash_for_each_safe(kasumi_dh_dops, bkt, htmp, dm, node)
+			{
+				if (dm->dir == m->dir && kasumi_dir_name_equal(
+					m->dir->name_parent, dm->dentry, dm->name,
+					dm->name_len, child, child_len))
+					kasumi_dh_retire_dop_locked(dm,
+								    &retired_dops);
+			}
 		}
 		if (dead_dir)
 			kasumi_dh_detach_dir_locked(dead_dir);
@@ -2590,7 +2681,13 @@ static KASUMI_NOCFI int kasumi_dh_unregister(struct path ppath,
 		kasumi_dir_name_hash(ppath.dentry, child, child_len, &qname.hash);
 		cached = d_lookup(ppath.dentry, &qname);
 		if (cached) {
-			d_drop(cached);
+			struct inode *cached_inode = d_inode(cached);
+			bool keep_hashed = cached_inode &&
+				!kasumi_vnode_is_ours(cached_inode) &&
+				kasumi_dh_dir_simple_lookup(m->dir);
+
+			if (!keep_hashed)
+				d_drop(cached);
 			dput(cached);
 		}
 	}
@@ -2648,7 +2745,7 @@ int kasumi_dirhijack_hide_get(const struct path *parent, const char *name,
 	size_t len = strlen(name);
 	int ret = 0;
 	struct qstr qname = QSTR_INIT(name, len);
-	struct dentry *cached;
+	struct dentry *cached = NULL;
 
 	if (!READ_ONCE(kasumi_dh_ready))
 		return -EOPNOTSUPP;
@@ -2701,7 +2798,22 @@ int kasumi_dirhijack_hide_get(const struct path *parent, const char *name,
 	kasumi_dir_name_hash(parent->dentry, name, len, &qname.hash);
 	cached = d_lookup(parent->dentry, &qname);
 	if (cached) {
-		d_drop(cached);
+		struct inode *cached_inode = d_inode(cached);
+
+		if (cached_inode && !kasumi_vnode_is_ours(cached_inode) &&
+		    kasumi_dh_dir_simple_lookup(dir)) {
+			int dop_ret = kasumi_dh_set_dentry_ops_named_locked(
+			    dir, cached, &cached->d_name, false, false,
+			    kasumi_rules_generation(), 0, false, false, NULL);
+
+			if (dop_ret && dop_ret != -ENOENT &&
+			    dop_ret != -ESHUTDOWN)
+				pr_warn_ratelimited(
+				    "kasumi: hide dentry ops for %s: %d\n",
+				    name, dop_ret);
+		} else {
+			d_drop(cached);
+		}
 		dput(cached);
 	}
 out:

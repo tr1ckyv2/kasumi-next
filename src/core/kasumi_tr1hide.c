@@ -8,8 +8,12 @@
  *   - hide the Tr1Hook device, view root and module sysfs paths through the
  *     managed directory-hijack hide rules (also for paths created later)
  *
- * The managed hide rules use flags=0, so the paths are hidden from every
- * reader while Kasumi Next is enabled.
+ * The managed hide rules use flags=0, so they follow the ordinary hide
+ * policy: paths are hidden from non-privileged/app readers while Kasumi Next
+ * is enabled. Privileged processes (UID 0), the Kasumi control caller and
+ * the daemon keep the real entries so the Tr1Hook broker can open
+ * /dev/gki_linker and manage the view root. Use KSM_RULE_BYPASS_POLICY when
+ * hiding from every observer is required.
  */
 #include <linux/kernel.h>
 #include <linux/module.h>
