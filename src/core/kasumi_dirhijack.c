@@ -2375,7 +2375,29 @@ kasumi_dh_register(struct kasumi_dirhijack_batch *batch,
 	kasumi_dir_name_hash(ppath.dentry, child, child_len, &qname.hash);
 	cached = kasumi_d_lookup(ppath.dentry, &qname);
 	if (cached) {
-		d_drop(cached);
+		struct inode *cached_inode = d_inode(cached);
+
+		if (hide && cached_inode &&
+		    !kasumi_vnode_is_ours(cached_inode) &&
+		    kasumi_dh_dir_simple_lookup(dir)) {
+			if (!batch) {
+				int dop_ret = kasumi_dh_set_dentry_ops_named_locked(
+				    dir, cached, &cached->d_name, false, false,
+				    kasumi_rules_generation(), 0, false, false,
+				    NULL);
+
+				if (dop_ret && dop_ret != -ENOENT &&
+				    dop_ret != -ESHUTDOWN)
+					pr_warn_ratelimited(
+					    "kasumi: hide dentry ops for %s: %d\n",
+					    child, dop_ret);
+			}
+			/* A batch attaches the dentry ops when its child becomes
+			 * visible; the positive dentry must stay hashed because it is
+			 * the filesystem's only copy of the entry. */
+		} else {
+			d_drop(cached);
+		}
 		dput(cached);
 	}
 out:
@@ -2560,6 +2582,34 @@ void kasumi_dirhijack_batch_finish(struct kasumi_dirhijack_batch *batch,
 		kfree(change);
 	}
 	list_for_each_entry_safe(dir, next_dir, &batch->directories, batch_node) {
+		if (published && kasumi_dh_dir_simple_lookup(dir)) {
+			struct kasumi_dh_child *child;
+
+			hlist_for_each_entry(child, &dir->children, node) {
+				struct qstr qname;
+				struct dentry *cached;
+				struct inode *cached_inode;
+
+				if (!child->hide && !READ_ONCE(child->hide_users))
+					continue;
+				qname.name = child->name;
+				qname.len = (u32)child->name_len;
+				if (kasumi_dir_name_hash(dir->name_parent, child->name,
+						 child->name_len, &qname.hash))
+					continue;
+				cached = d_lookup(dir->name_parent, &qname);
+				if (!cached)
+					continue;
+				cached_inode = d_inode(cached);
+				if (cached_inode &&
+				    !kasumi_vnode_is_ours(cached_inode))
+					(void)kasumi_dh_set_dentry_ops_named_locked(
+					    dir, cached, &cached->d_name, false, false,
+					    kasumi_rules_generation(), 0, false, false,
+					    NULL);
+				dput(cached);
+			}
+		}
 		list_del_init(&dir->batch_node);
 		if (!hlist_empty(&dir->children))
 			continue;

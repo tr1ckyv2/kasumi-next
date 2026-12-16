@@ -30,6 +30,7 @@ bool kasumi_process_camo_hook_ready(void);
 
 /* Lifecycle */
 int kasumi_process_camo_init(void);
+void kasumi_process_camo_sync(void);
 void kasumi_process_camo_exit(void);
 
 #endif /* _KASUMI_PROCESS_CAMO_H */

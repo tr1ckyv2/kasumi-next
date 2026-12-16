@@ -11,6 +11,7 @@ u32 kasumi_statx_get_policy(void);
 bool kasumi_statx_hook_ready(void);
 
 int kasumi_statx_hook_init(void);
+void kasumi_statx_hook_sync(void);
 void kasumi_statx_hook_exit(void);
 
 #endif /* _KASUMI_STATX_HOOK_H */
