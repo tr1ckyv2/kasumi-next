@@ -173,7 +173,10 @@ Exit in reverse order.
 
 `kernel_lkm` retires its own `/sys/module/kernel_lkm` tree during module init
 through `kernel_lkm/src/module_sysfs.c`. Kasumi Next owns the central hiding view
-for the rest of the Tr1Hook stack:
+for the rest of the Tr1Hook stack, but only while `kernel_lkm` is loaded.
+`kasumi_tr1hide.c` watches module load/unload events; when `kernel_lkm` is not
+loaded, the proc filters, built-in hide rules and process-name defaults are
+inactive and register nothing.
 
 - `/proc/modules` and `/proc/kallsyms` entries for `kernel_lkm` are filtered by
   `src/core/kasumi_tr1hide.c` through the native `seq_file` adapter.
@@ -186,7 +189,9 @@ for the rest of the Tr1Hook stack:
   `kernel_lkm` process names as self-processes when the process camouflage
   feature is enabled.
 
-All of these defaults require Kasumi Next to be enabled. The module,
+All of these defaults require Kasumi Next to be enabled and `kernel_lkm` to be
+loaded. Losing `kernel_lkm` removes the built-in hide rules and disables the
+proc and process-name filters. The module,
 kallsyms and process-name defaults apply to every reader regardless of UID.
 The managed hide rules use `flags=0`, so they follow the ordinary hide policy:
 paths are hidden from non-privileged/app readers, while UID 0, the Kasumi

@@ -8,6 +8,7 @@ extern struct mutex kasumi_mutation_mutex;
 
 bool kasumi_hide_rules_available(void);
 int kasumi_hide_rules_upsert_builtin(const char *path, u32 flags);
+void kasumi_hide_rules_remove_builtin(const char *path);
 long kasumi_hide_rules_ioctl(unsigned int cmd, void __user *arg);
 void kasumi_hide_rules_clear(void);
 void kasumi_hide_rules_changed(void);

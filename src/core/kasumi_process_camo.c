@@ -34,6 +34,7 @@
 #include "kasumi_runtime.h"
 #include "kasumi_path_policy.h"
 #include "kasumi_process_camo.h"
+#include "kasumi_tr1hide.h"
 
 /*
  * Kretprobe register access. kasumi_vfs_hooks.c defines these privately for
@@ -113,11 +114,6 @@ static const char *kasumi_camo_self_names[] = {
 	"kasumi_lkm",
 	"kasumi_next_lkm",
 	"kasumictl",
-	/* Tr1Hook/tr1zygisk userspace helper and broker names. */
-	"gki_linker",
-	"tr1hook",
-	"tr1hookd",
-	"kernel_lkm",
 	NULL
 };
 
@@ -199,7 +195,7 @@ bool kasumi_camo_is_self_process(const char *comm)
 			    TASK_COMM_LEN) == 0)
 			return true;
 	}
-	return false;
+	return kasumi_tr1hide_process_name(comm);
 }
 
 /* ======================================================================

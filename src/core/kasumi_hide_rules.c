@@ -316,6 +316,22 @@ static void hide_remove(struct managed_hide_rule *rule)
 	hide_rule_put(rule);
 }
 
+void kasumi_hide_rules_remove_builtin(const char *path)
+{
+	struct managed_hide_rule *rule, *tmp;
+
+	if (!path || !hide_initialized || READ_ONCE(hide_stopping))
+		return;
+	mutex_lock(&kasumi_mutation_mutex);
+	list_for_each_entry_safe (rule, tmp, &hide_rules, list) {
+		if (rule->builtin && !strcmp(rule->path, path)) {
+			hide_remove(rule);
+			break;
+		}
+	}
+	mutex_unlock(&kasumi_mutation_mutex);
+}
+
 void kasumi_hide_rules_clear(void)
 {
 	struct managed_hide_rule *rule, *tmp;
