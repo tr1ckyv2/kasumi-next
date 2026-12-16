@@ -3,7 +3,7 @@
 use kasumi_support_report::json::{self, Value};
 use sha2_const::Sha256;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fmt::Write as _,
     fs::{self, OpenOptions},
     io::Read,
@@ -132,7 +132,24 @@ struct Group<'a> {
 
 type Groups<'a> = BTreeMap<(&'static str, &'a str), Group<'a>>;
 
+fn use_ancestor_index(plan: &Plan) -> bool {
+    // Large, deep plans perform many unsuccessful prefix lookups per
+    // target. For small or shallow plans keep the allocation-free path.
+    plan.len() >= 512
+        && plan
+            .keys()
+            .take(32)
+            .map(|target| target.bytes().filter(|&b| b == b'/').count())
+            .sum::<usize>()
+            >= 32 * 8
+}
+
 fn conflict_groups(plan: &Plan) -> Groups<'_> {
+    let index: Option<HashMap<&str, &BTreeSet<String>>> = use_ancestor_index(plan).then(|| {
+        plan.iter()
+            .map(|(path, owners)| (path.as_str(), owners))
+            .collect()
+    });
     let mut groups = Groups::new();
     for (target, owners) in plan {
         if owners.len() > 1 {
@@ -149,7 +166,11 @@ fn conflict_groups(plan: &Plan) -> Groups<'_> {
                 break;
             }
             let ancestor = &target[..position];
-            if let Some(parent) = plan.get(ancestor) {
+            let owner = match &index {
+                Some(index) => index.get(ancestor).copied(),
+                None => plan.get(ancestor),
+            };
+            if let Some(parent) = owner {
                 groups
                     .entry(("file_ancestor", ancestor))
                     .or_insert_with(|| Group {
@@ -354,4 +375,65 @@ pub fn read_file(path: &Path, label: &str) -> Result<Vec<u8>> {
         return Err(regular);
     }
     bounded(file, read)
+}
+
+#[cfg(test)]
+mod ancestor_tests {
+    use super::*;
+
+    fn oracle(plan: &Plan) -> Groups<'_> {
+        let mut output = Groups::new();
+        for (child, owners) in plan {
+            if owners.len() > 1 {
+                output.insert(
+                    ("exact", child),
+                    Group {
+                        owners,
+                        children: BTreeMap::new(),
+                    },
+                );
+            }
+            // Independent slow reference: scan complete targets, not prefixes.
+            let parent = plan
+                .iter()
+                .filter(|(candidate, _)| {
+                    child
+                        .strip_prefix(candidate.as_str())
+                        .map_or(false, |tail| tail.starts_with('/'))
+                })
+                .max_by_key(|(path, _)| path.len());
+            if let Some((path, parent_owners)) = parent {
+                output
+                    .entry(("file_ancestor", path))
+                    .or_insert_with(|| Group {
+                        owners: parent_owners,
+                        children: BTreeMap::new(),
+                    })
+                    .children
+                    .insert(child, owners);
+            }
+        }
+        output
+    }
+
+    #[test]
+    fn indexed_and_small_plans_match_nearest_file_reference() {
+        let mut plan = Plan::new();
+        let mut add = |target: String, owner: &str| {
+            plan.entry(target).or_default().insert(owner.into());
+        };
+        for group in 0..190 {
+            let root = format!("/fixture/a/b/c/d/e/f/g/h/{group:03}/私");
+            add(root.clone(), "a");
+            add(format!("{root}-not-a-child"), "b");
+            add(format!("{root}/child"), "b");
+            add(format!("{root}/child"), "c");
+            add(format!("{root}/child/猫"), "a");
+        }
+        assert!(use_ancestor_index(&plan));
+        assert!(conflict_groups(&plan) == oracle(&plan));
+        let small = plan.into_iter().take(12).collect();
+        assert!(!use_ancestor_index(&small));
+        assert!(conflict_groups(&small) == oracle(&small));
+    }
 }

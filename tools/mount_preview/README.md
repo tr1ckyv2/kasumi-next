@@ -193,3 +193,16 @@ measured comparisons at 1k, 5k and 10k; the table shows 10k only.
 
 Tail latency varied across cases; treat this as one host run, not a
 general speedup or an Android measurement.
+
+#### Nearest declared parent lookup
+
+Large, deep file plans build a temporary lookup index of borrowed existing
+declarations. Small or shallow plans still use the original ordered map.
+Parent lookup still stops at the closest declared file along a path segment
+boundary; report ordering and the underlying declaration map are unchanged.
+
+Two x86-64 Linux runs against `c226ee5` matched output bytes in all 1,008
+paired comparisons. For the 10,000-row deep preview, median whole-process
+time changed from 32.3 to 29.3 ms and from 37.0 to 31.9 ms. Tail timings
+varied between runs; the second run's peak RSS was 11,472 → 11,600 KiB.
+These are synthetic host measurements.
