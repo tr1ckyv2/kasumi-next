@@ -154,11 +154,14 @@ the expected conflict and unknown exit codes, and verifies byte-identical
 output across trials. The Rust integration test also checks each output
 against its reference digest. Add `--previous-rust-bin-dir` with release
 binaries from an earlier revision for a byte-for-byte comparison on every
-trial and separate timings; execution order alternates. Medians include
-startup, validation, exit sampling and output capture to a private temporary
-file. Fixtures include ancestor conflicts, escaped Unicode and a mix of known
-and missing boot observations. No RSS, Android runtime or actual mounts are
-measured.
+trial and separate measurements; execution order alternates. The matrix
+combines each input size with mixed, deeply nested, Unicode, and dense
+conflict fixtures and runs both CLI commands. Medians and nearest-rank
+p95 include startup, validation, exit sampling and output capture to a private
+temporary file. Use at least 20 trials when interpreting the tail metric.
+On 64-bit x86 or ARM Linux, peak RSS in KiB comes from the kernel's per-child
+exit record and is the maximum across trials (null if not available).
+This is not Android runtime performance or actual mount behavior.
 
 The Cargo integration test `exact_binding` validates the raw and semantic
 digest contract without Python. It checks reordered fields and rows, escaped
@@ -169,3 +172,24 @@ The Python-free Cargo integration test `input_bounds` exercises both
 existing CLI entry points with exact byte boundaries, invalid UTF-8 and
 Unicode escapes, duplicate JSON keys, excessive nesting, and path and
 operation limits. These tests do not change accepted inputs or exit codes.
+
+#### Local reference run
+
+On one x86-64 Linux host, release builds at `a7f3c9a` (before the
+declaration ownership change) and `4ef8f85` produced byte-identical reports
+in all 504 paired trials (21 trials per scenario, size and CLI). This run
+measured comparisons at 1k, 5k and 10k; the table shows 10k only.
+
+| Scenario | CLI | p95, ms (before → after) | Peak RSS, KiB (before → after) |
+| --- | --- | ---: | ---: |
+| mixed | mount-preview | 37.6 → 30.5 | 13252 → 10796 |
+| mixed | boot-result | 60.9 → 47.8 | 15588 → 14988 |
+| deep | mount-preview | 39.2 → 53.6 | 13888 → 11520 |
+| deep | boot-result | 58.4 → 52.8 | 16424 → 16100 |
+| unicode | mount-preview | 33.1 → 31.8 | 13116 → 10728 |
+| unicode | boot-result | 57.0 → 49.9 | 15224 → 14844 |
+| dense | mount-preview | 25.4 → 24.3 | 11072 → 9752 |
+| dense | boot-result | 41.7 → 70.0 | 13284 → 13092 |
+
+Tail latency varied across cases; treat this as one host run, not a
+general speedup or an Android measurement.

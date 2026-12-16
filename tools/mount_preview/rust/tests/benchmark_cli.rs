@@ -31,7 +31,18 @@ fn both_offline_commands_match_reference_reports_without_python() {
         .skip(1)
         .map(|tail| tail.split('"').next().unwrap())
         .collect();
-    assert_eq!(actual, expected);
+    assert_eq!(&actual[..expected.len()], expected);
+    assert_eq!(actual.len(), 24);
+    for scenario in ["mixed", "deep", "unicode", "dense"] {
+        assert_eq!(
+            report
+                .matches(&format!(r#""scenario":"{scenario}""#))
+                .count(),
+            6
+        );
+    }
+    assert_eq!(report.matches("\"p95_ms\":").count(), 24);
+    assert_eq!(report.matches("\"peak_rss_kib\":").count(), 24);
 }
 
 #[test]
