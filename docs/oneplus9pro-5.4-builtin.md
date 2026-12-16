@@ -7,8 +7,7 @@ OnePlus 9 Pro on Linux 5.4 (Sakura.MTX kernel tree).
 
 The public [Sakura.MTX-24.0 Makefile](https://github.com/Madara273/Sakura.MTX-OP9-Pro/blob/Sakura.MTX-24.0/Makefile)
 identifies Linux 5.4.305. Its [Kconfig](https://github.com/Madara273/Sakura.MTX-OP9-Pro/blob/Sakura.MTX-24.0/arch/Kconfig)
-still lists a module dependency for Kprobes. The separately mentioned 6.12.87
-port is not this source tree and is not covered by the 5.4 test evidence.
+still lists a module dependency for Kprobes.
 
 Do not assume the GitHub branch tip, the Telegram ZIP source, the device
 configuration, and the toolchain are the same. Record these before a test:
