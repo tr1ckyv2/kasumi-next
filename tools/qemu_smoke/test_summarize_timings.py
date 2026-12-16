@@ -1,5 +1,5 @@
 import unittest
-from qemu_smoke import MARKERS, health_report
+from serial_oracle import MARKERS, health_report
 from summarize_timings_oracle import summarize
 
 

@@ -11,3 +11,8 @@ The former Python no-ZIP mode is now the standalone `kasumi-kmi-device-label` Ru
 The offline support summary now uses the Rust `kasumi-support-report` executable, replacing the Python entry point. Rust validates bounded existing JSON reports and emits an allow-listed summary; the Python implementation remains only as a test oracle. No archive access or live checks were added.
 
 The offline boot comparison now runs through the Rust `kasumi-boot-result` executable. It shares the existing Rust file-plan validator and semantic fingerprint, and still binds each observation to the SHA-256 of the exact plan bytes and caller-supplied boot ID. Missing observations remain unknown. Python remains only as a parity oracle; evidence collection and live device state are not part of this tool.
+
+The stock ARM64 smoke harness delegates serial verdict and health JSON generation
+directly to the Rust `kasumi-qemu-serial` executable. The stock test launcher
+and disposable fixture are unchanged; the previous parser is only a test
+oracle. No real guest or Android device run is needed for CLI parity fixtures.

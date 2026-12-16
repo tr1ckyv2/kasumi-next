@@ -101,3 +101,24 @@ base. Only the first attempt of each run can publish; the next
 new run can include the missed commits. If a multipart Telegram post fails
 partway through, a later run may repeat the already delivered parts rather
 than silently omitting commits.
+
+### Stock serial analysis in Rust
+
+The stock harness still prepares the disposable fixture and starts QEMU.
+Its serial-check and JSON generation now run in the independent
+`kasumi-qemu-serial` Rust executable. The harness finds it via Cargo
+(`--locked --offline`) or accepts a prebuilt local binary via `--serial-checker`.
+There is no runtime Python verdict fallback.
+
+The checker only opens the supplied regular serial log, caps it at 16 MiB,
+and writes allow-listed checks to stdout. An oversized log cannot report a pass
+or valid fixture markers. No serial text, path, or parser exception is included
+in the JSON. This is stock guest evidence only, not a Kasumi runtime verdict.
+
+To run the serial-parity and mocked stock-launcher tests without booting QEMU:
+
+```sh
+cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml --bin kasumi-qemu-serial
+KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
+  python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_serial_cli.py'
+```
