@@ -2,6 +2,7 @@
 #define KASUMI_MODULE_GUARD_H
 
 int kasumi_module_guard_init(void);
+bool kasumi_module_guard_is_loaded(const char *name);
 int kasumi_module_guard_acquire(void);
 void kasumi_module_guard_release(void);
 void kasumi_module_guard_exit(void);

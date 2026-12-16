@@ -245,10 +245,10 @@ static enum kasumi_seq_kind kasumi_seq_selected(struct file *file, bool *attache
 	} else if (READ_ONCE(kasumi_seq_mount_ready) &&
 		   file->f_op == kasumi_fdinfo_operations) {
 		kind = KASUMI_SEQ_FDINFO;
-	} else if (kasumi_modules_operations &&
+	} else if (kasumi_tr1hide_active() && kasumi_modules_operations &&
 		   operations == kasumi_modules_operations) {
 		kind = KASUMI_SEQ_MODULES;
-	} else if (kasumi_kallsyms_operations &&
+	} else if (kasumi_tr1hide_active() && kasumi_kallsyms_operations &&
 		   operations == kasumi_kallsyms_operations) {
 		kind = KASUMI_SEQ_KALLSYMS;
 	}
@@ -427,7 +427,8 @@ static KASUMI_NOCFI int kasumi_seq_show(struct seq_file *seq, void *item)
 		}
 	}
 #ifdef CONFIG_MODULES
-	if (state->kind == KASUMI_SEQ_MODULES && kasumi_config_enabled()) {
+	if (state->kind == KASUMI_SEQ_MODULES && kasumi_config_enabled() &&
+	    kasumi_tr1hide_active()) {
 		struct module *mod = list_entry(item, struct module, list);
 
 		if (kasumi_tr1hide_module_hidden(mod->name))
@@ -454,6 +455,7 @@ static KASUMI_NOCFI int kasumi_seq_show(struct seq_file *seq, void *item)
 	if (ret || seq_has_overflowed(seq))
 		return ret;
 	if (state->kind == KASUMI_SEQ_KALLSYMS && kasumi_config_enabled() &&
+	    kasumi_tr1hide_active() &&
 	    kasumi_tr1hide_kallsyms_line(seq->buf + start, seq->count - start)) {
 		seq->count = start;
 		return SEQ_SKIP;
@@ -899,7 +901,8 @@ static int kasumi_seq_pre(struct kprobe *probe, struct pt_regs *regs)
 				return 0;
 		} else if (kind == KASUMI_SEQ_MODULES ||
 			   kind == KASUMI_SEQ_KALLSYMS) {
-			if (!kasumi_config_enabled())
+			if (!kasumi_config_enabled() ||
+			    !kasumi_tr1hide_active())
 				return 0;
 		} else if (!kasumi_mount_projection_active() &&
 			   !(kind == KASUMI_SEQ_MOUNTINFO && kasumi_mount_groups_active())) {

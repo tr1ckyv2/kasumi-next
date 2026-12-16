@@ -98,6 +98,24 @@ void kasumi_module_guard_release(void)
 	mutex_unlock(loader_mutex);
 }
 
+bool kasumi_module_guard_is_loaded(const char *name)
+{
+	struct module *mod;
+	bool found = false;
+
+	if (!name || !loader_mutex || !loaded_modules)
+		return false;
+	mutex_lock(loader_mutex);
+	list_for_each_entry (mod, loaded_modules, list) {
+		if (!strcmp(mod->name, name)) {
+			found = true;
+			break;
+		}
+	}
+	mutex_unlock(loader_mutex);
+	return found;
+}
+
 int kasumi_module_guard_init(void)
 {
 	int ret;
@@ -121,6 +139,12 @@ void kasumi_module_guard_exit(void)
 }
 #else
 /* Without CONFIG_MODULES the kernel cannot load any module to conflict with. */
+bool kasumi_module_guard_is_loaded(const char *name)
+{
+	(void)name;
+	return false;
+}
+
 int kasumi_module_guard_acquire(void)
 {
 	return 0;
