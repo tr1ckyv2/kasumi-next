@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from report import InvalidReport, MAX_REPORT_BYTES, QEMU_CHECKS, load_report, package_summary, qemu_summary, render
+from report_oracle import InvalidReport, MAX_REPORT_BYTES, QEMU_CHECKS, load_report, package_summary, qemu_summary, render
 
 DEVICE = {"schema": 1, "runtime_load": "unmeasured", "status": "candidate_found",
           "kernel_kmi": "android16-6.12", "label_match": "passed", "elf_header": "passed"}
@@ -66,7 +66,7 @@ class SupportTests(unittest.TestCase):
                     load_report(path)
 
     def test_cli_does_not_echo_paths_reasons_or_hashes(self):
-        script = Path(__file__).with_name("report.py")
+        script = Path(__file__).with_name("report_oracle.py")
         with tempfile.TemporaryDirectory() as directory:
             p, q = Path(directory, "PRIVATE_FILE"), Path(directory, "guest")
             p.write_text(json.dumps({**DEVICE, "expected_member": "PRIVATE_MEMBER",
