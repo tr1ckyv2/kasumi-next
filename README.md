@@ -217,14 +217,18 @@ Run against a prepared kernel tree after `modules_prepare`:
 make -C /path/to/kernel ARCH=arm64 M=$(pwd)/src modules
 ```
 
-### Built-in build for non-GKI kernels (Sakura.MTX 5.4)
+### Built-in build for non-GKI kernels (Sakura Beyond 6.12)
 
 This branch adds an experimental in-tree built-in path for the OnePlus 9 Pro
-(`Sakura.MTX-OP9-Pro`, Linux 5.4). It is **not** a finished port yet.
+(`Sakura.MTX-OP9-Pro`, branch `sakura-beyond`, Linux 6.12). The Linux 5.4
+integration lives on `feat/op9-5.4-builtin`. It is **not** a finished port yet.
 
 Before any device test, confirm the exact Sakura base: kernel repository
 commit, device defconfig, toolchain, and whether the ZIP source commit matches
 the GitHub branch. Check the final build `.config`, not only the defconfig.
+
+Linux 6.12 `KPROBES` already selects `EXECMEM` and builds without `MODULES`.
+The integration script does not patch kprobes on this tree.
 
 #### First boot test: built-in smoke driver (module support stays off)
 
@@ -236,10 +240,10 @@ KernelSU, and it does not change `CONFIG_MODULES` or `CONFIG_KPROBES`.
 scripts/integrate-kernel-tree.sh --kernel /path/to/Sakura.MTX-OP9-Pro --smoke
 ```
 
-Build with the Sakura.MTX toolchain:
+Build with the Sakura Beyond toolchain and `lemonadep_defconfig`:
 
 ```bash
-make ARCH=arm64 LLVM=1 O=../SAKURA_OUT sakura_defconfig
+make ARCH=arm64 LLVM=1 O=../SAKURA_OUT lemonadep_defconfig
 make ARCH=arm64 LLVM=1 O=../SAKURA_OUT olddefconfig
 make ARCH=arm64 LLVM=1 O=../SAKURA_OUT -j$(nproc) Image
 grep -E '^(CONFIG_MODULES=|# CONFIG_MODULES is not set)' ../SAKURA_OUT/.config
@@ -256,35 +260,32 @@ dmesg | grep -i 'built-in boot smoke'
 
 Expected line: `Kasumi Next: built-in boot smoke driver initialized`.
 This proves only that the built-in init path runs. It does not prove that
-Kasumi works on Linux 5.4.
+Kasumi works on Linux 6.12.
 
 To remove smoke mode, revert `drivers/Kconfig`, `drivers/Makefile`, and
-`arch/arm64/configs/sakura_defconfig`, then delete
+`arch/arm64/configs/lemonadep_defconfig`, then delete
 `drivers/kasumi_boot_smoke`.
 
 #### Full built-in core (later trial, not first)
 
 The default mode copies `src/` to `drivers/kasumi` and enables
-`CONFIG_KASUMI_NEXT=y`. It keeps `CONFIG_MODULES` off, enables
-`CONFIG_KPROBES=y`, `CONFIG_KALLSYMS=y`, and `CONFIG_KALLSYMS_ALL=y`, and
-disables `CONFIG_KPROBE_EVENTS`. The script also applies
-`scripts/kprobes-no-modules.patch` to the kernel tree. This patch removes the
-`MODULES` dependency from `KPROBES` and makes Linux 5.4 `kernel/kprobes.c`
-build without module support. That is a separate decision from the first smoke
-test.
+`CONFIG_KASUMI_NEXT=y`. It keeps `CONFIG_MODULES` off and enables
+`CONFIG_KPROBES=y`, `CONFIG_KALLSYMS=y`, and `CONFIG_KALLSYMS_ALL=y`. On
+Linux 6.12 it leaves `CONFIG_KPROBE_EVENTS` at the kernel default. On Linux
+5.4 it also applies `scripts/kprobes-no-modules.patch` and disables
+`CONFIG_KPROBE_EVENTS`.
 
 ```bash
 scripts/integrate-kernel-tree.sh --kernel /path/to/Sakura.MTX-OP9-Pro
 ```
 
-The full core is not yet tested on hardware. Compile evidence on the
-Sakura.MTX 5.4.305 source was only `drivers/kasumi/built-in.a`. It does not
-show that the full `Image` links, the phone boots, or Kagami connects. No-LKM
-packaging in Kagami is not part of this branch yet.
+The full core is not yet tested on hardware. There is no compile evidence for
+the 6.12 tree yet. It does not show that the full `Image` links, the phone
+boots, or Kagami connects. No-LKM packaging in Kagami is not part of this
+branch yet.
 
-See [docs/oneplus9pro-5.4-builtin.md](./docs/oneplus9pro-5.4-builtin.md) for
-porting notes (`fops->iterate`, `cancel_work`, fsnotify API differences) and
-the exact 5.4 changes.
+See [docs/oneplus9pro-6.12-builtin.md](./docs/oneplus9pro-6.12-builtin.md) for
+the 6.12 notes. The 5.4 notes are on the `feat/op9-5.4-builtin` branch.
 
 ## Load and Module Parameters
 

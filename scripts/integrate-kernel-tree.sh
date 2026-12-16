@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KERNEL_DIR=""
-DEFCONFIG="arch/arm64/configs/sakura_defconfig"
+DEFCONFIG="arch/arm64/configs/lemonadep_defconfig"
 SMOKE=0
 
 usage() {
@@ -17,14 +17,15 @@ Usage: scripts/integrate-kernel-tree.sh --kernel <kernel-dir> [options]
   --smoke              Install only the minimal built-in boot smoke driver.
                        It does not change CONFIG_MODULES or KPROBES.
   --defconfig <path>   Defconfig relative to the kernel tree
-                       (default: arch/arm64/configs/sakura_defconfig)
+                       (default: arch/arm64/configs/lemonadep_defconfig)
   --no-defconfig       Do not edit a defconfig; only patch Kconfig/Kbuild
   -h, --help           Show this help
 
 The default mode copies src/ to drivers/kasumi and enables the full built-in
-core with CONFIG_MODULES off. It patches Linux 5.4 KPROBES so kprobes builds
-without module support. Use --smoke for the first boot test. Run the script
-again after updating Kasumi Next to refresh the sources.
+core with CONFIG_MODULES off. Linux 6.12 KPROBES already builds without module
+support. On Linux 5.4 the script applies scripts/kprobes-no-modules.patch.
+Use --smoke for the first boot test. Run the script again after updating
+Kasumi Next to refresh the sources.
 USAGE
 }
 
@@ -70,6 +71,16 @@ KERNEL_DIR="$(cd "$KERNEL_DIR" && pwd)"
 	exit 1
 }
 
+KPATCH_NEEDED=0
+if awk '
+	/^config KPROBES$/ { in_kprobes = 1; next }
+	in_kprobes && /^config / { exit }
+	in_kprobes && /^[[:space:]]*depends on .*MODULES/ { found = 1 }
+	END { exit !found }
+' "$KERNEL_DIR/arch/Kconfig"; then
+	KPATCH_NEEDED=1
+fi
+
 if [ "$SMOKE" -eq 1 ]; then
 	DEST="$KERNEL_DIR/drivers/kasumi_boot_smoke"
 	SRC="$ROOT/smoke"
@@ -85,10 +96,13 @@ else
 	MAKE_MATCH='CONFIG_KASUMI_NEXT.*kasumi/'
 	CONFIGS="# CONFIG_MODULES is not set
 CONFIG_KPROBES=y
-# CONFIG_KPROBE_EVENTS is not set
 CONFIG_KALLSYMS=y
 CONFIG_KALLSYMS_ALL=y
 CONFIG_KASUMI_NEXT=y"
+	if [ "$KPATCH_NEEDED" -eq 1 ]; then
+		# Old trace_kprobe code uses module_mutex and struct module.
+		CONFIGS="$CONFIGS"$'\n# CONFIG_KPROBE_EVENTS is not set'
+	fi
 fi
 
 mkdir -p "$DEST"
@@ -129,8 +143,10 @@ apply_kprobes_patch() {
 	fi
 }
 
-if [ "$SMOKE" -eq 0 ]; then
+if [ "$SMOKE" -eq 0 ] && [ "$KPATCH_NEEDED" -eq 1 ]; then
 	apply_kprobes_patch
+elif [ "$SMOKE" -eq 0 ]; then
+	echo "Kernel KPROBES already builds without MODULES; skipping patch."
 fi
 
 if ! grep -q "$KCONFIG_LINE" "$KERNEL_DIR/drivers/Kconfig"; then
@@ -176,7 +192,11 @@ echo "Installed $([ "$SMOKE" -eq 1 ] && echo 'Kasumi Next boot smoke driver' || 
 if [ "$SMOKE" -eq 1 ]; then
 	echo "Smoke mode does not change CONFIG_MODULES or CONFIG_KPROBES."
 else
-	echo "Full mode keeps CONFIG_MODULES off and patches KPROBES to build without it."
+	if [ "$KPATCH_NEEDED" -eq 1 ]; then
+		echo "Full mode keeps CONFIG_MODULES off and patches KPROBES to build without it."
+	else
+		echo "Full mode keeps CONFIG_MODULES off; kernel KPROBES already supports this."
+	fi
 fi
 echo "Next steps:"
 echo "  make ARCH=arm64 LLVM=1 O=<out> <defconfig>"
