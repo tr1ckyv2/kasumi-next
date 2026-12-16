@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from preview import analyze, compare, find_regressions, InvalidPlan, MAX_BYTES, read_targets, validate_target
+from preview_legacy import analyze, compare, find_regressions, InvalidPlan, MAX_BYTES, read_targets, validate_target
 
 
 def plan(*pairs):
@@ -133,7 +133,7 @@ class PreviewTests(unittest.TestCase):
         ])
 
     def test_cli_regression_mode_is_opt_in_and_requires_baseline(self):
-        script = Path(__file__).with_name("preview.py")
+        script = Path(__file__).with_name("preview_legacy.py")
         invalid = subprocess.run([sys.executable, str(script), "--fail-on-regression"],
                                  input=plan(), capture_output=True, timeout=5)
         self.assertEqual(invalid.returncode, 2)
@@ -155,7 +155,7 @@ class PreviewTests(unittest.TestCase):
                         self.assertEqual(len(report["regressions"]), count)
 
     def test_formatting_order_and_real_declaration_edits(self):
-        from preview import declaration_delta, semantic_fingerprint
+        from preview_legacy import declaration_delta, semantic_fingerprint
 
         source = plan(("qa", "/file"), ("qa2", "/file"), ("qa", "/é"))
         reordered = b"  " + plan(("qa", "/é"), ("qa2", "/file"), ("qa", "/file")) + b"\n"
@@ -169,7 +169,7 @@ class PreviewTests(unittest.TestCase):
                          {"added": 1, "removed": 1, "equal": False})
 
     def test_cli_comparison_exit_codes_and_invalid_inputs(self):
-        script = Path(__file__).with_name("preview.py")
+        script = Path(__file__).with_name("preview_legacy.py")
         with tempfile.TemporaryDirectory() as directory:
             baseline = Path(directory, "baseline.json")
             def run(path, current):
@@ -195,7 +195,7 @@ class PreviewTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX named pipes")
     def test_baseline_named_pipe_is_rejected_without_waiting(self):
-        script = Path(__file__).with_name("preview.py")
+        script = Path(__file__).with_name("preview_legacy.py")
         with tempfile.TemporaryDirectory() as directory:
             fifo = Path(directory, "not-a-plan")
             os.mkfifo(fifo)
@@ -205,7 +205,7 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(json.loads(proc.stdout)["input"], "baseline")
 
     def test_cli_exit_codes_with_nonexistent_targets(self):
-        script = Path(__file__).with_name("preview.py")
+        script = Path(__file__).with_name("preview_legacy.py")
         for raw, code, status in [
                 (plan(("a", "/synthetic-never-accessed/one")), 0, "no_declared_conflicts"),
                 (plan(("a", "/synthetic/t"), ("b", "/synthetic/t")), 1, "conflicts_found"),

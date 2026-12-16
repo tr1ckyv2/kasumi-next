@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from boot_result import report
-from preview import InvalidPlan
+from preview_legacy import InvalidPlan
 
 
 class BootResultTest(unittest.TestCase):

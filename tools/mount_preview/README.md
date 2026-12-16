@@ -18,7 +18,8 @@ dependencies beyond Python 3.
 Save the example as `plan.json` and run:
 
 ```sh
-python3 tools/mount_preview/preview.py < plan.json
+cargo build --locked --release --manifest-path tools/mount_preview/rust/Cargo.toml
+tools/mount_preview/rust/target/release/kasumi-mount-preview < plan.json
 python3 -m unittest discover -s tools/mount_preview
 ```
 
@@ -38,7 +39,7 @@ is no automatic conflict resolution or Kagami WebUI integration in this prototyp
 ## Compare two plans
 
 ```sh
-python3 tools/mount_preview/preview.py --baseline before.json < after.json
+tools/mount_preview/rust/target/release/kasumi-mount-preview --baseline before.json < after.json
 ```
 
 The report still describes the current plan. Its optional `comparison` lists
@@ -55,7 +56,7 @@ unchanged conflict still returns 1, while a fully resolved plan returns 0.
 ## Fail CI only for new conflicting declarations
 
 ```sh
-python3 tools/mount_preview/preview.py --baseline before.json --fail-on-regression < after.json
+tools/mount_preview/rust/target/release/kasumi-mount-preview --baseline before.json --fail-on-regression < after.json
 ```
 
 This optional mode returns **1** if a file/module declaration absent from the
@@ -118,3 +119,17 @@ reported semantic fingerprint never authorizes accepting another plan for an
 observation. Both fingerprints are local correlation values, not proof of
 authenticity, runtime compatibility or application. Do not include raw
 fingerprints or paths in public support summaries.
+
+The plan preview CLI is Rust. The Python parser remains as the test oracle and
+as a dependency of the separate, not-yet-migrated boot result command.
+The Rust CLI does not open declared target paths. It reads at most 1 MiB per
+plan and classifies filename characters using a pinned Unicode table.
+
+The first build fetches the pinned [SHA-256 crate](https://github.com/cavemanloverboy/sha2-const-stable)
+and [Unicode category tables](https://github.com/yeslogic/unicode-general-category).
+A cached checkout can build with `--offline`.
+
+```sh
+KASUMI_MOUNT_PREVIEW_BIN="$PWD/tools/mount_preview/rust/target/release/kasumi-mount-preview" \
+  python3 -m unittest discover -s tools/mount_preview
+```

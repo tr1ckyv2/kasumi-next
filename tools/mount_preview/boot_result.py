@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 import sys
 
-from preview import (
+from preview_legacy import (
     InvalidPlan, MAX_BYTES, MAX_OPERATIONS, MODULE_ID, read_regular_input, read_targets,
     reject_constant, semantic_fingerprint, unique_object, validate_target,
 )
