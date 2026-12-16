@@ -151,6 +151,19 @@ KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-seria
 ### Test native orchestration without a guest
 
 ```sh
+cargo test --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --test stock_launcher
+```
+
+This Rust test uses inert synthetic inputs and mock programs for QEMU and
+decompression. It requires neither Python nor a real guest image and covers
+raw/gzip/zstd dispatch, missing or failed helpers, serial faults, signals,
+timeouts and output path collisions. It does not test real decompression,
+kernel boot, Android compatibility or module loading.
+
+The historical Python oracle comparison is still available separately:
+
+```sh
 cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml \
   --bin kasumi-stock-smoke --bin kasumi-stock-initramfs --bin kasumi-qemu-serial
 KASUMI_STOCK_SMOKE_BIN="$PWD/tools/support_report/target/debug/kasumi-stock-smoke" \
