@@ -62,17 +62,6 @@ class BootResultCliParity(unittest.TestCase):
         self.write([], [])
         self.compare(0)
 
-    def test_raw_binding_is_stricter_than_semantic_hash(self):
-        self.write(self.rows, [])
-        first = self.compare(1)
-        evidence = self.incoming.read_bytes()
-        self.write(self.rows[::-1], [], indent=2)
-        second = self.compare(1)
-        self.assertNotEqual(first["plan_sha256"], second["plan_sha256"])
-        self.assertEqual(first["plan_semantic_sha256"], second["plan_semantic_sha256"])
-        self.incoming.write_bytes(evidence)
-        self.compare(2)
-
     def test_invalid_inputs_never_produce_partial_output(self):
         statuses = [("applied", "verified")]
         self.write(self.rows, statuses)

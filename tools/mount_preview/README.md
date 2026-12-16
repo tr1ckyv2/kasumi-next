@@ -159,3 +159,8 @@ startup, validation, exit sampling and output capture to a private temporary
 file. Fixtures include ancestor conflicts, escaped Unicode and a mix of known
 and missing boot observations. No RSS, Android runtime or actual mounts are
 measured.
+
+The Cargo integration test `exact_binding` validates the raw and semantic
+digest contract without Python. It checks reordered fields and rows, escaped
+Unicode, an actual declaration change, exact-plan acceptance, and rejection of
+observations from different plan bytes or a different boot.
