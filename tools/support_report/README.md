@@ -7,7 +7,7 @@ Make one small, copyable report for a support issue from existing
 ```sh
 cargo run --locked --offline --manifest-path tools/support_report/Cargo.toml -- \
   --kmi package-check.json --qemu qemu-smoke.json
-python3 -m unittest discover -s tools/support_report
+cargo test --locked --offline --manifest-path tools/support_report/Cargo.toml
 ```
 
 The dependency-free Rust command is the supported entry point; the old
@@ -17,8 +17,8 @@ matrix counts, and an Android KMI label when available. It does not copy raw
 logs, timings, kernel release strings, file paths, ZIP hashes, or error text.
 It accepts at most 64 KiB per regular input file and does not read the device.
 It rejects duplicate keys, invalid UTF-8, nonstandard JSON and nesting beyond
-64 values. The tests exercise parity through the Rust CLI when Cargo is present
-or `KASUMI_SUPPORT_REPORT_BIN` points to a built executable.
+64 values. The Cargo tests run the Rust CLI with synthetic reports and no Python.
+Optional historical parity checks against the Python oracle remain separate.
 
 A successful conversion does **not** mean a successful test: exit 0 means the
 supplied reports could be parsed. Invalid input exits 2 without emitting a
