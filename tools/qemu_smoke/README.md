@@ -174,3 +174,13 @@ KASUMI_STOCK_INITRAMFS_BIN="$PWD/tools/support_report/target/debug/kasumi-stock-
 KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
   python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_stock_launcher.py'
 ```
+
+To regenerate the stock-QEMU changelog locally from saved run metadata:
+
+```sh
+cargo run --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --bin kasumi-qemu-changelog -- --runs confirmed.json --branch main --run-number 42
+```
+
+This only reads the local Git history and saves the same changelog text.
+It does not fetch run metadata, launch QEMU, or send the text.

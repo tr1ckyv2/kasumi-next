@@ -81,7 +81,8 @@ jobs:
       - name: Write QEMU commit range
         id: render
         run: |
-          python3 tools/qemu_smoke/render_changelog.py --runs confirmed.json --branch "$GITHUB_REF_NAME" --run-number "$GITHUB_RUN_NUMBER" --prior-branch test/arm64-qemu-smoke --default-ref 3b260bb03632f8ea027a4caecebdf15930442ea4 --github-output "$GITHUB_OUTPUT"
+          cargo run --locked --offline --manifest-path tools/support_report/Cargo.toml \
+            --bin kasumi-qemu-changelog -- --runs confirmed.json --branch "$GITHUB_REF_NAME" --run-number "$GITHUB_RUN_NUMBER" --prior-branch test/arm64-qemu-smoke --default-ref 3b260bb03632f8ea027a4caecebdf15930442ea4 --github-output "$GITHUB_OUTPUT"
       - name: Archive QEMU changelog
         uses: actions/upload-artifact@v6
         with:
