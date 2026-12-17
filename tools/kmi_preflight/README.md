@@ -119,28 +119,49 @@ Neither format implies that a device can load the module.
 ## Keep the target lists in sync
 
 ```sh
-python3 tools/kmi_preflight/matrix_consistency.py
+cargo run --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml \
+  --bin kasumi-kmi-audit -- --root .
 ```
 
 This read-only check compares the static KMI build matrix, package preflight
 labels, and compatibility guide. Exit **1** flags drift and names which lists
 are missing targets; exit **2** flags an unreadable or malformed source.
-The existing offline preflight unit-test discovery includes the same check.
+Run it from the repository root, or select a local checkout with `--root`.
+The Python comparison implementation is test-only.
 It does not run a build or establish kernel compatibility.
+
+To test the Rust audit CLI against the previous implementation and drift/error
+fixtures:
+```sh
+cargo build --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml
+python3 tools/kmi_preflight/test_rust_matrix_cli.py \
+  tools/kmi_preflight/device_label/target/debug/kasumi-kmi-audit
+```
 
 ## Check a kernel label without a ZIP
 
 ```sh
-python3 tools/kmi_preflight/kmi_preflight.py --device-only --format text \
+cargo run --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml -- \
+  --format text \
   --kernel-release "$(uname -r)" --machine "$(uname -m)"
 ```
 
-Run this on the target device or substitute its captured values. A known label
+Run this on the target device or substitute its captured values. This Rust
+entry point replaces the Python tool's former `--device-only` mode; the
+Python entry point still handles ZIP/package checks. A known label
 means it is listed in this project's package catalog, not that a package was
 checked or that a module will load. QGKI-tagged releases are reported separately;
 the tool does not infer an Android KMI generation or a matching asset from an
 OEM suffix. Exit **0** means a listed label, **1** means no listed label, and
-**2** means invalid arguments. Package-only flags cannot be combined with this mode.
+**2** means invalid arguments. Package flags are not accepted by the Rust CLI.
+
+To run against the retained Python test oracle:
+
+```sh
+cargo build --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml
+KASUMI_KMI_DEVICE_LABEL_BIN="$PWD/tools/kmi_preflight/device_label/target/debug/kasumi-kmi-device-label" \
+  python3 -m unittest discover -s tools/kmi_preflight -p 'test_device_only.py'
+```
 
 Package comparison marks a target as regressed when previously verified bytes
 are now missing or cannot be verified. This does not measure device loading,
@@ -151,11 +172,16 @@ ABI compatibility, or release authenticity. The version-1 JSON includes
 
 Create one JSON map of every supported KMI label to its exact 40-character
 lowercase kernel source commit. Obtain the revisions from the actual build
-inputs, not from the ZIP filename. Generate a manifest and sign its exact bytes
-with a separately maintained Ed25519 release key (OpenSSL 3):
+inputs, not from the ZIP filename. The Rust creator directly hashes the package
+and writes the same canonical schema 1 or 2 manifest. It does not sign, inspect
+ZIP members, or load anything. Sign the exact bytes with a separately maintained
+Ed25519 release key (OpenSSL 3):
 
 ```sh
-python3 tools/kmi_preflight/release_manifest.py create release.zip \
+rust_tools=tools/mount_preview/rust
+cargo build --locked --release --manifest-path "$rust_tools/Cargo.toml" \
+  --bin kasumi-release-manifest-create
+"$rust_tools/target/release/kasumi-release-manifest-create" release.zip \
   --source-commit "$SOURCE_COMMIT" --kernel-revisions kernels.json > release.manifest.json
 openssl pkeyutl -sign -rawin -inkey "$RELEASE_PRIVATE_KEY" \
   -in release.manifest.json -out release.manifest.sig
@@ -203,7 +229,7 @@ from both is not a regression, but still causes the strict check to return 1.
 None of these checks establishes device runtime compatibility.
 
 Edit the canonical target list in `kmi_targets.json` before changing the
-published catalog. Use `matrix_consistency.py --emit workflow` or
+published catalog. Append `--emit workflow` or
 `--emit guide` to produce checked snippets; run the unqualified command to
 audit that the two checked-in definitions match. It does not edit a workflow
 or trigger a build.
@@ -234,3 +260,43 @@ inputs. `verify ... --trusted-build-record record.json` checks this evidence
 separately from the ZIP and signature. Matching means the supplied bytes match
 the signed claim; this does not independently prove the build occurred with
 those inputs or produce a record in CI. Existing schema 1 manifests still work.
+
+### Offline device label report, schema 2
+
+The Rust device-label CLI keeps its original JSON and text behavior by default
+(`--schema 1`). Use `--schema 2` to distinguish empty inputs
+(`missing_kernel_release` or `missing_architecture`), malformed release
+strings (`malformed_kernel_release`), and a numeric kernel version with
+no recognized Android KMI label (`no_recognized_kmi_label`). A vendor
+suffix does not establish whether a kernel is GKI. The existing QGKI,
+unsupported architecture, absent catalog entry and listed catalog entry
+results remain separate. Exit codes are unchanged: 0 for a catalog match,
+1 for other classified results, and 2 for invalid command-line use.
+
+Neither schema checks an installed package or tests a kernel module load.
+Generation compatibility and runtime load remain `unmeasured` even
+when the catalog contains the label. Python is not required:
+
+```sh
+cargo test --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml
+```
+
+Run the documented kernel label by itself, without reading a ZIP or contacting
+a device:
+
+```sh
+cargo run --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml -- \
+  --kernel-release '6.12.97-android16-7-g49288a0ab172-dirty-4k' --machine aarch64 --format text
+```
+
+This identifies `android16-6.12` and displays generation `7`. The final
+line explicitly says that no package check was requested and device load
+is unmeasured. The Python-free Cargo contract tests cover this example,
+the catalog families, and both JSON and text reports.
+
+The Python-free `catalog_contract` test covers the shared sorted/unique label
+rules, empty/duplicate/reordered lists, malformed inputs and size boundaries.
+It also exercises the Rust static audit against synthetic workflow and guide
+text without running a workflow. The Rust reader intentionally expects the
+checked-in catalog's canonical field order and unescaped ASCII labels; the
+Python package reader remains a general JSON reader.

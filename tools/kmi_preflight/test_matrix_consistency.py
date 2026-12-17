@@ -1,6 +1,6 @@
 import unittest
 
-from matrix_consistency import (
+from matrix_consistency_oracle import (
     ROOT, MatrixFormatError, audit, compare_matrix, documented_labels, workflow_labels,
 )
 

@@ -1,6 +1,7 @@
 import unittest
 import gzip
-from qemu_smoke import FIXTURE, MARKERS, health_report, initramfs, verdict
+from initramfs_oracle import FIXTURE, initramfs
+from serial_oracle import MARKERS, health_report, verdict
 
 
 class SmokeTest(unittest.TestCase):

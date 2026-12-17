@@ -5,15 +5,20 @@ Make one small, copyable report for a support issue from existing
 [stock ARM64 QEMU health JSON](../qemu_smoke/README.md).
 
 ```sh
-python3 tools/support_report/report.py --kmi package-check.json --qemu qemu-smoke.json
+cargo run --locked --offline --manifest-path tools/support_report/Cargo.toml -- \
+  --kmi package-check.json --qemu qemu-smoke.json
 python3 -m unittest discover -s tools/support_report
 ```
 
-Either input is optional, but at least one is required. Use `--format json`
+The dependency-free Rust command is the supported entry point; the old
+Python implementation is retained only as a test oracle. Either input is optional, but at least one is required. Use `--format json`
 for a machine-readable summary. The tool emits check names, fixed verdicts,
 matrix counts, and an Android KMI label when available. It does not copy raw
 logs, timings, kernel release strings, file paths, ZIP hashes, or error text.
 It accepts at most 64 KiB per regular input file and does not read the device.
+It rejects duplicate keys, invalid UTF-8, nonstandard JSON and nesting beyond
+64 values. The tests exercise parity through the Rust CLI when Cargo is present
+or `KASUMI_SUPPORT_REPORT_BIN` points to a built executable.
 
 A successful conversion does **not** mean a successful test: exit 0 means the
 supplied reports could be parsed. Invalid input exits 2 without emitting a

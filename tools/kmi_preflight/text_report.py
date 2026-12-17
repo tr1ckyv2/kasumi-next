@@ -22,13 +22,6 @@ def line(label, value):
 
 
 def format_preflight(result):
-    if result.get("kind") == "kasumi-kmi-device-label":
-        return "\n".join([
-            "Kasumi Next | Offline kernel label check", line("Result", result["status"]),
-            line("Kernel family", result["kernel_family"]), line("Device KMI", result["kernel_kmi"]),
-            line("Device generation", result["kernel_generation"]), "",
-            "Package check: not requested. Device load: unmeasured.",
-        ])
     lines = ["Kasumi Next | Offline package preflight", line("Result", result["status"])]
     if "reason" in result:
         lines.append(line("Reason", result["reason"]))

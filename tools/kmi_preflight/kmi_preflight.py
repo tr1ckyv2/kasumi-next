@@ -182,13 +182,7 @@ def inspect_matrix(package, verify_crc=False, inspect_modinfo=False):
     }
 
 
-QGKI_RELEASE = re.compile(
-    r"(?P<family>[0-9]{1,3}\.[0-9]{1,3})\.[0-9]{1,6}"
-    r"-qgki(?:[-+][A-Za-z0-9+._-]+)?", re.ASCII
-)
-
-
-def classify_label(release, machine, include_qgki=False):
+def classify_label(release, machine):
     fields = {"kernel_kmi": None, "kernel_generation": None, "kernel_family": None}
     arm64 = machine.strip().lower() in {"aarch64", "arm64"}
     match = RELEASE.fullmatch(release.strip())
@@ -200,17 +194,7 @@ def classify_label(release, machine, include_qgki=False):
             return dict(fields, status="unsupported_architecture")
         status = "known_catalog_label" if target in TARGETS else "unsupported_kmi_target"
         return dict(fields, status=status)
-    if include_qgki and (match := QGKI_RELEASE.fullmatch(release.strip())):
-        fields["kernel_family"] = match["family"]
-        return dict(fields, status="qgki_not_in_catalog" if arm64 else "unsupported_architecture")
     return dict(fields, status="unrecognized_kernel_release")
-
-
-def device_only(release, machine):
-    return {"schema": 1, "kind": "kasumi-kmi-device-label",
-            **classify_label(release, machine, include_qgki=True),
-            "package_check": "not_requested", "generation_compatibility": "unmeasured",
-            "runtime_load": "unmeasured"}
 
 
 def inspect(package, release, machine, verify_crc=False, inspect_modinfo=False):
@@ -298,10 +282,7 @@ def add_vermagic_check(report):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    mode = p.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--package", type=Path, help="Kasumi Next LKM ZIP")
-    mode.add_argument("--device-only", action="store_true",
-                      help="classify the supplied kernel label without reading a ZIP")
+    p.add_argument("--package", required=True, type=Path, help="Kasumi Next LKM ZIP")
     p.add_argument("--matrix-only", action="store_true", help="check all published KMI ZIP members")
     p.add_argument("--kernel-release", help="target device uname -r")
     p.add_argument("--machine", help="target device uname -m")
@@ -315,15 +296,6 @@ def main():
     p.add_argument("--format", choices=("json", "text"), default="json",
                    help="output JSON (default) or a readable text report")
     args = p.parse_args()
-    if args.device_only:
-        if (args.matrix_only or args.verify_crc or args.check_vermagic or
-                args.inspect_modinfo or args.expected_sha256 is not None):
-            p.error("--device-only cannot be combined with package checks")
-        if args.kernel_release is None or args.machine is None:
-            p.error("--device-only requires --kernel-release and --machine")
-        result = device_only(args.kernel_release, args.machine)
-        print(format_preflight(result) if args.format == "text" else json.dumps(result, indent=2))
-        return int(result["status"] != "known_catalog_label")
     if args.expected_sha256 is not None and not SHA256_PATTERN.fullmatch(args.expected_sha256):
         p.error("--expected-sha256 must be exactly 64 hexadecimal digits")
     if args.matrix_only:
