@@ -186,8 +186,8 @@ fn conflict_groups(plan: &Plan) -> Groups<'_> {
     groups
 }
 
-pub fn quote(value: &str) -> String {
-    let mut encoded = String::from("\"");
+pub fn write_quoted(encoded: &mut String, value: &str) {
+    encoded.push('"');
     for c in value.chars() {
         match c {
             '"' => encoded.push_str("\\\""),
@@ -197,6 +197,11 @@ pub fn quote(value: &str) -> String {
         }
     }
     encoded.push('"');
+}
+
+pub fn quote(value: &str) -> String {
+    let mut encoded = String::with_capacity(1);
+    write_quoted(&mut encoded, value);
     encoded
 }
 

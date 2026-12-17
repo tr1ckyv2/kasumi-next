@@ -2,11 +2,11 @@
 #![forbid(unsafe_code)]
 
 use kasumi_mount_preview::{
-    array, fingerprint, parse, quote, raw_digest, read_file, validate_module, validate_target,
+    fingerprint, parse, raw_digest, read_file, validate_module, validate_target, write_quoted,
     Result, BYTES, OPS,
 };
 use kasumi_support_report::json::{self, Value};
-use std::{collections::BTreeMap, env, path::Path, process::ExitCode};
+use std::{collections::BTreeMap, env, fmt::Write as _, path::Path, process::ExitCode};
 
 const USAGE: &str = "Usage: kasumi-boot-result PLAN OBSERVATIONS --boot-id BOOT_ID";
 
@@ -79,26 +79,40 @@ fn evidence(plan: &[u8], raw: &[u8], boot: &str) -> Result<(String, bool)> {
             return Err("unexpected or duplicate observation");
         }
     }
-    let mut operations = Vec::new();
-    let mut totals = [0; 4];
+    let mut totals = [0usize; 4];
+    for &(index, _) in results.values() {
+        totals[index] += 1;
+    }
+    let declarations = targets.values().map(|modules| modules.len()).sum::<usize>();
+    // Every result was validated as a unique declared operation above.
+    totals[3] = declarations - results.len();
+    let mut rendered = String::from("{\"schema\":1,\"kind\":\"mount-boot-result\",\"boot_id\":");
+    write_quoted(&mut rendered, boot);
+    write!(rendered,
+        ",\"plan_sha256\":\"{digest}\",\"plan_semantic_sha256\":\"{}\",\"totals\":{{\"applied\":{},\"skipped\":{},\"failed\":{},\"unknown\":{}}},\"operations\":[",
+        fingerprint(&targets), totals[0], totals[1], totals[2], totals[3],
+    ).unwrap();
+    let mut first = true;
     for (target, modules) in &targets {
         for module in modules {
             let (index, reason) = results
                 .get(&(target.as_str(), module.as_str()))
                 .copied()
                 .unwrap_or((3, "not_observed"));
-            totals[index] += 1;
             let state = ["applied", "skipped", "failed", "unknown"][index];
-            operations.push(format!(
-                "{{\"module\":{},\"target\":{},\"state\":\"{state}\",\"reason\":\"{reason}\"}}",
-                quote(module),
-                quote(target)
-            ));
+            if !first {
+                rendered.push(',');
+            }
+            first = false;
+            rendered.push_str("{\"module\":");
+            write_quoted(&mut rendered, module);
+            rendered.push_str(",\"target\":");
+            write_quoted(&mut rendered, target);
+            write!(rendered, ",\"state\":\"{state}\",\"reason\":\"{reason}\"}}").unwrap();
         }
     }
-    Ok((format!("{{\"schema\":1,\"kind\":\"mount-boot-result\",\"boot_id\":{},\"plan_sha256\":\"{digest}\",\"plan_semantic_sha256\":\"{}\",\"totals\":{{\"applied\":{},\"skipped\":{},\"failed\":{},\"unknown\":{}}},\"operations\":{}}}",
-        quote(boot), fingerprint(&targets), totals[0], totals[1], totals[2], totals[3], array(operations)),
-        totals[2] > 0 || totals[3] > 0))
+    rendered.push_str("]}");
+    Ok((rendered, totals[2] > 0 || totals[3] > 0))
 }
 
 fn run() -> Result<u8> {
@@ -148,5 +162,28 @@ fn main() -> ExitCode {
             eprintln!("Cannot compare mount results: {message}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_offline_report_preserves_unicode_order_and_totals() {
+        let plan = r#"{"schema":1,"operations":[{"module":"d","target":"/synthetic/私 🐈"},{"module":"b","target":"/synthetic/a"},{"module":"a","target":"/synthetic/私 🐈"},{"module":"c","target":"/synthetic/z"}]}"#;
+        let raw = r#"{"schema":1,"boot_id":"boot-test","plan_sha256":"75899dcc9cebef5a8e7c00338556e019c0caed5fe308e814d66b02083890b2ca","observations":[{"module":"a","target":"/synthetic/私 🐈","state":"applied","reason":"verified"},{"module":"c","target":"/synthetic/z","state":"failed","reason":"timeout"},{"module":"b","target":"/synthetic/a","state":"skipped","reason":"disabled"}]}"#;
+        let (text, incomplete) = evidence(plan.as_bytes(), raw.as_bytes(), "boot-test").unwrap();
+        assert!(incomplete);
+        assert_eq!(
+            text,
+            concat!(
+                r#"{"schema":1,"kind":"mount-boot-result","boot_id":"boot-test","plan_sha256":"75899dcc9cebef5a8e7c00338556e019c0caed5fe308e814d66b02083890b2ca","plan_semantic_sha256":"92c6b158d3d13d76eaf68eda9d4b78eff2be42bac1f891c9388fa2726ac20f2a","totals":{"applied":1,"skipped":1,"failed":1,"unknown":1},"operations":["#,
+                r#"{"module":"b","target":"/synthetic/a","state":"skipped","reason":"disabled"},"#,
+                r#"{"module":"c","target":"/synthetic/z","state":"failed","reason":"timeout"},"#,
+                r#"{"module":"a","target":"/synthetic/私 🐈","state":"applied","reason":"verified"},"#,
+                r#"{"module":"d","target":"/synthetic/私 🐈","state":"unknown","reason":"not_observed"}]}"#,
+            )
+        );
     }
 }
