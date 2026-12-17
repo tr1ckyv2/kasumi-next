@@ -128,7 +128,25 @@ impl Parser<'_> {
     }
     fn string(&mut self) -> Result<String> {
         self.expect(b'"')?;
-        let mut text = Vec::new();
+        let start = self.pos;
+        let run = self.input[start..]
+            .iter()
+            .position(|byte| matches!(byte, b'"' | b'\\' | 0..=31))
+            .ok_or(())?;
+        self.pos += run;
+        let prefix = &self.input[start..self.pos];
+        match self.peek() {
+            Some(b'"') => {
+                self.pos += 1;
+                return std::str::from_utf8(prefix)
+                    .map(str::to_owned)
+                    .map_err(|_| ());
+            }
+            Some(b'\\') => {}
+            _ => return Err(()),
+        }
+        // Allocate the decoded prefix only if there is an escape to interpret.
+        let mut text = prefix.to_vec();
         loop {
             let next = self.peek().ok_or(())?;
             self.pos += 1;
@@ -254,5 +272,32 @@ mod tests {
         }
         assert!(parse(format!("{}0{}", "[".repeat(64), "]".repeat(64)).as_bytes()).is_err());
         assert_eq!(parse(br#""\ud83d\udc08""#).unwrap().string(), Ok("🐈"));
+    }
+
+    #[test]
+    fn plain_and_escaped_strings_share_strict_boundaries() {
+        for (raw, expected) in [
+            (br#""""#.as_slice(), ""),
+            (br#""ordinary string""#, "ordinary string"),
+            ("\"Türkçe 🐈\"".as_bytes(), "Türkçe 🐈"),
+            (br#""before\u0061after""#, "beforeaafter"),
+            (br#""a\/b\t\uD83D\uDC08\n""#, "a/b\t🐈\n"),
+            (br#""\\\"quoted""#, "\\\"quoted"),
+        ] {
+            assert_eq!(parse(raw).unwrap().string(), Ok(expected));
+        }
+        for raw in [
+            b"\"prefix\0tail\"".as_slice(),
+            b"\"prefix\n\"",
+            b"\"unterminated",
+            b"\"unterminated\\",
+            b"\"\xff\"",
+            br#""prefix\uDFFF""#,
+            br#""prefix\uD800\u1234""#,
+            br#""prefix\ud800""#,
+            r#"{"Türkçe":1,"T\u00fcrkçe":2}"#.as_bytes(),
+        ] {
+            assert!(parse(raw).is_err(), "{raw:?}");
+        }
     }
 }
