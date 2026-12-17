@@ -300,4 +300,17 @@ mod tests {
             assert!(parse(raw).is_err(), "{raw:?}");
         }
     }
+    #[test]
+    fn escaped_strings_keep_long_utf8_runs_and_reject_dangling_suffixes() {
+        let middle = "Türkçe / 🐈".repeat(256);
+        let row = format!(r#""head\n{middle}\uD83D\uDC08{middle}\tend""#);
+        let expected = format!("head\n{middle}🐈{middle}\tend");
+        assert_eq!(
+            parse(row.as_bytes()).unwrap().string(),
+            Ok(expected.as_str())
+        );
+        for ending in ["", "\\", "\n\"", "\\uD800\""] {
+            assert!(parse(format!("\"head\\n{middle}{ending}").as_bytes()).is_err());
+        }
+    }
 }
