@@ -92,40 +92,50 @@ fn extract<'a>(
     }
 }
 
-fn children<'a>(
-    lines: &[&'a str],
-    expr: &str,
-    indent: usize,
-) -> Result<Vec<&'a str>, &'static str> {
-    let prefix = " ".repeat(indent) + expr + ":";
-    let mut matches = lines.iter().enumerate().filter(|(_, line)| {
-        line.strip_prefix(&prefix)
-            .map(|tail| tail.trim().is_empty() || tail.trim_start().starts_with('#'))
-            .unwrap_or(false)
-    });
-    let (index, _) = matches.next().ok_or("workflow: missing static block")?;
-    if matches.next().is_some() {
-        return Err("workflow: duplicate static block");
-    }
-    Ok(lines[index + 1..]
-        .iter()
-        .copied()
-        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
-        .take_while(|line| line.len() - line.trim_start_matches(' ').len() > indent)
-        .collect())
+fn significant(line: &str) -> bool {
+    let line = line.trim_start();
+    !line.is_empty() && !line.starts_with('#')
 }
 
-fn workflow(raw: &str) -> Result<Labels<'_>, &'static str> {
-    let mut lines: Vec<_> = raw.lines().collect();
+fn children<'a>(raw: &'a str, expr: &str, indent: usize) -> Result<&'a str, &'static str> {
+    let prefix = " ".repeat(indent) + expr + ":";
+    let (mut start, mut end) = (None, None);
+    let mut offset = 0;
+    for physical in raw.split_inclusive('\n') {
+        // Use the same CRLF and terminal-line rules as the original str::lines.
+        let line = physical.lines().next().unwrap_or_default();
+        if start.is_some()
+            && end.is_none()
+            && significant(line)
+            && line.len() - line.trim_start_matches(' ').len() <= indent
+        {
+            end = Some(offset);
+        }
+        if matches!(line.strip_prefix(&prefix), Some(tail)
+            if tail.trim().is_empty() || tail.trim_start().starts_with('#'))
+        {
+            // The old parser looked for duplicates across the whole parent.
+            if start.is_some() {
+                return Err("workflow: duplicate static block");
+            }
+            start = Some(offset + physical.len());
+        }
+        offset += physical.len();
+    }
+    let start = start.ok_or("workflow: missing static block")?;
+    Ok(&raw[start..end.unwrap_or(raw.len())])
+}
+
+fn workflow(mut raw: &str) -> Result<Labels<'_>, &'static str> {
     for (depth, key) in ["jobs", "build-lkm", "strategy", "matrix", "kmi"]
         .iter()
         .enumerate()
     {
-        lines = children(&lines, key, depth * 2)?;
+        raw = children(raw, key, depth * 2)?;
     }
     extract(
-        lines
-            .into_iter()
+        raw.lines()
+            .filter(|line| significant(line))
             .map(|line| line.strip_prefix("          ").and_then(labeled_entry)),
         "workflow: malformed, empty or duplicate KMI entry",
     )
@@ -253,5 +263,32 @@ fn main() -> ExitCode {
             println!("{{\"schema\": 1, \"status\": \"invalid_source\", \"error\": \"{reason}\"}}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_range_preserves_line_edges_and_duplicate_detection() {
+        let input = "jobs: # note\r\n\r\n# skip\r\n  child: value\r\nelsewhere:\r\n";
+        let range = children(input, "jobs", 0).unwrap();
+        assert_eq!(
+            range
+                .lines()
+                .filter(|line| significant(line))
+                .collect::<Vec<_>>(),
+            ["  child: value"]
+        );
+        assert_eq!(
+            children("jobs:\n  child: value\njobs: # duplicate", "jobs", 0),
+            Err("workflow: duplicate static block")
+        );
+        assert_eq!(
+            children("jobs: inline\nignored:", "jobs", 0),
+            Err("workflow: missing static block")
+        );
+        assert_eq!(children("jobs:\n  last\r", "jobs", 0), Ok("  last\r"));
     }
 }
