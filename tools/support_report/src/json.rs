@@ -46,13 +46,13 @@ impl Value {
 }
 
 struct Parser<'a> {
-    input: &'a [u8],
+    input: &'a str,
     pos: usize,
 }
 
 impl Parser<'_> {
     fn peek(&self) -> Option<u8> {
-        self.input.get(self.pos).copied()
+        self.input.as_bytes().get(self.pos).copied()
     }
     fn eat(&mut self, token: u8) -> bool {
         if self.peek() != Some(token) {
@@ -70,7 +70,7 @@ impl Parser<'_> {
         }
     }
     fn literal(&mut self, token: &[u8], value: Value) -> Result<Value> {
-        if !self.input[self.pos..].starts_with(token) {
+        if !self.input.as_bytes()[self.pos..].starts_with(token) {
             return Err(());
         }
         self.pos += token.len();
@@ -110,8 +110,9 @@ impl Parser<'_> {
             integral = false;
         }
         Ok(if integral {
-            std::str::from_utf8(&self.input[start..self.pos])
-                .map_err(|_| ())?
+            self.input
+                .get(start..self.pos)
+                .ok_or(())?
                 .parse()
                 .map_or(Value::Other, Value::Integer)
         } else {
@@ -129,23 +130,29 @@ impl Parser<'_> {
     fn string(&mut self) -> Result<String> {
         self.expect(b'"')?;
         let start = self.pos;
-        let run = self.input[start..]
+        let run = self.input.as_bytes()[start..]
             .iter()
             .position(|byte| matches!(byte, b'"' | b'\\' | 0..=31))
             .ok_or(())?;
         self.pos += run;
-        let prefix = &self.input[start..self.pos];
+        let end = self.pos;
+        let prefix = &self.input.as_bytes()[start..end];
         match self.peek() {
             Some(b'"') => {
                 self.pos += 1;
-                return std::str::from_utf8(prefix)
-                    .map(str::to_owned)
-                    .map_err(|_| ());
+                // Long literal strings would otherwise be validated twice.
+                // The original document is UTF-8 and ASCII delimiters are boundaries.
+                let value = if run >= 256 {
+                    self.input.get(start..end).ok_or(())?
+                } else {
+                    std::str::from_utf8(prefix).map_err(|_| ())?
+                };
+                return Ok(value.to_owned());
             }
             Some(b'\\') => {}
             _ => return Err(()),
         }
-        // Allocate the decoded prefix only if there is an escape to interpret.
+        // Escaped data still takes the existing decoding and validation path.
         let mut text = prefix.to_vec();
         loop {
             let next = self.peek().ok_or(())?;
@@ -244,8 +251,8 @@ impl Parser<'_> {
 }
 
 pub fn parse(raw: &[u8]) -> Result<Value> {
-    std::str::from_utf8(raw).map_err(|_| ())?;
-    let mut parser = Parser { input: raw, pos: 0 };
+    let input = std::str::from_utf8(raw).map_err(|_| ())?;
+    let mut parser = Parser { input, pos: 0 };
     let result = parser.value(0)?;
     parser.whitespace();
     if parser.pos != raw.len() {
