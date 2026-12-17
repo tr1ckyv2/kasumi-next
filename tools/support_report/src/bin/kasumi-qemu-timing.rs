@@ -29,20 +29,20 @@ fn text<'a>(obj: &'a Object, key: &str) -> Option<&'a str> {
     obj.get(key)?.string().ok()
 }
 
-fn report(path: &Path) -> Result<Option<i64>, &'static str> {
+fn report(path: &Path, raw: &mut Vec<u8>) -> Result<Option<i64>, &'static str> {
     if !fs::metadata(path)
         .map_err(|_| "unreadable report")?
         .is_file()
     {
         return Err("report must be a regular file");
     }
-    let mut raw = Vec::new();
+    raw.clear();
     File::open(path)
         .map_err(|_| "unreadable report")?
         .take(MAX_BYTES + 1)
-        .read_to_end(&mut raw)
+        .read_to_end(raw)
         .map_err(|_| "unreadable report")?;
-    let value = json::parse(&raw).map_err(|_| "invalid or oversized JSON report")?;
+    let value = json::parse(raw).map_err(|_| "invalid or oversized JSON report")?;
     let obj = value.object().map_err(|_| "unrecognized report type")?;
     if obj.get("schema").and_then(|v| v.integer().ok()) != Some(1)
         || text(obj, "target") != Some(TARGET)
@@ -87,18 +87,27 @@ fn quote(value: &str) -> String {
 }
 
 fn summarize(label: &str, mut times: Vec<i64>, failed: usize) -> String {
-    times.sort_unstable();
     let n = times.len();
-    let median = match n {
-        0 => "null".to_owned(),
-        n if n % 2 == 0 => {
-            let doubled = i128::from(times[n / 2 - 1]) + i128::from(times[n / 2]);
+    let median = if n == 0 {
+        "null".to_owned()
+    } else {
+        let (lower, middle, _) = times.select_nth_unstable(n / 2);
+        if n % 2 == 0 {
+            let other = lower.iter().copied().max().expect("even nonempty sample");
+            let doubled = i128::from(other) + i128::from(*middle);
             format!("{}.{}", doubled / 2, if doubled % 2 == 0 { 0 } else { 5 })
+        } else {
+            middle.to_string()
         }
-        n => times[n / 2].to_string(),
     };
     let p95 = if n >= MIN_P95 {
-        times[(95 * n + 99) / 100 - 1].to_string()
+        let rank = (95 * n + 99) / 100 - 1;
+        let first_high = n / 2 + 1;
+        // Only the upper partition can contain this rank at n >= MIN_P95.
+        times[first_high..]
+            .select_nth_unstable(rank - first_high)
+            .1
+            .to_string()
     } else {
         "null".to_owned()
     };
@@ -174,8 +183,9 @@ fn execute() -> Result<u8, &'static str> {
     }
     let mut times = Vec::with_capacity(files.len());
     let mut failed = 0;
+    let mut raw = Vec::new();
     for path in files {
-        match report(&path)? {
+        match report(&path, &mut raw)? {
             Some(ms) => times.push(ms),
             None => failed += 1,
         }
@@ -198,6 +208,44 @@ fn main() -> ExitCode {
         Err(error) => {
             eprintln!("Cannot summarize QEMU reports: {error}");
             ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentile_selection_matches_sorted_reference() {
+        let mut seed = 12345_u64;
+        for n in 0..=MAX_FILES {
+            let mut samples: Vec<_> = (0..n)
+                .map(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    ((seed >> 32) % 1000) as i64
+                })
+                .collect();
+            if n == 2 {
+                samples = vec![i64::MAX, i64::MAX - 1];
+            }
+            let actual = summarize("fixture", samples.clone(), 0);
+            samples.sort_unstable();
+            let p50 = if n == 0 {
+                "null".to_owned()
+            } else if n % 2 == 0 {
+                let twice = i128::from(samples[n / 2 - 1]) + i128::from(samples[n / 2]);
+                format!("{}.{}", twice / 2, if twice % 2 == 0 { 0 } else { 5 })
+            } else {
+                samples[n / 2].to_string()
+            };
+            let p95 = if n < MIN_P95 {
+                "null".to_owned()
+            } else {
+                samples[(95 * n + 99) / 100 - 1].to_string()
+            };
+            assert!(actual.contains(&format!("\"p50_ms\": {p50},")), "n={n}");
+            assert!(actual.contains(&format!("\"p95_ms\": {p95},")), "n={n}");
         }
     }
 }
