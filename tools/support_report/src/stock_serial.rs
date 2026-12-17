@@ -32,7 +32,39 @@ fn fold_fault_char(c: char) -> char {
     }
 }
 
+fn has_ascii_fault(output: &[u8]) -> bool {
+    for (index, &raw) in output.iter().enumerate() {
+        let candidates: &[&[u8]] = match raw.to_ascii_lowercase() {
+            b'k' => &[b"ernel panic", b"asan:"],
+            b'u' => &[b"nable to handle kernel", b"bsan:"],
+            b'b' => &[b"ug:"],
+            b'c' => &[b"fi failure"],
+            b'o' if index == 0
+                || !(output[index - 1].is_ascii_alphanumeric() || output[index - 1] == b'_') =>
+            {
+                &[b"ops:"]
+            }
+            _ => continue,
+        };
+        let rest = &output[index + 1..];
+        if candidates.iter().any(|suffix| {
+            rest.get(..suffix.len())
+                .map_or(false, |prefix| prefix.eq_ignore_ascii_case(suffix))
+        }) {
+            return true;
+        }
+    }
+    false
+}
+
 fn has_fault(output: &str) -> bool {
+    if output.is_ascii() {
+        return has_ascii_fault(output.as_bytes());
+    }
+    has_unicode_fault(output)
+}
+
+fn has_unicode_fault(output: &str) -> bool {
     let mut previous = None;
     let mut chars = output.chars();
     while let Some(raw) = chars.next() {
@@ -287,6 +319,35 @@ mod tests {
         let no_fault = "initializing buffer, clock ✅ ı\nOop no colon\n".repeat(4096);
         for text in [no_fault.clone(), no_fault + "Kernel panic"] {
             assert_eq!(has_fault(&text), reference_fault(&text));
+        }
+    }
+}
+
+#[cfg(test)]
+mod ascii_fast_tests {
+    use super::*;
+
+    #[test]
+    fn every_ascii_boundary_and_marker_prefix_matches_unicode_scanner() {
+        for before in 0..=127u8 {
+            for marker in [
+                "Kernel panic",
+                "KaSaN:",
+                "UNABLE TO HANDLE KERNEL",
+                "UBSan:",
+                "bUg:",
+                "CFI Failure",
+                "OOPS:",
+            ] {
+                for prefix_len in 0..=marker.len() {
+                    let input = format!("{}{}", char::from(before), &marker[..prefix_len]);
+                    assert_eq!(
+                        has_ascii_fault(input.as_bytes()),
+                        has_unicode_fault(&input),
+                        "{input:?}"
+                    );
+                }
+            }
         }
     }
 }
