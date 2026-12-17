@@ -244,6 +244,43 @@ fn write_descriptor(out: &mut String, (kind, target): (&str, &str)) {
     out.push('}');
 }
 
+fn declaration_delta(baseline: &Plan, current: &Plan) -> (usize, usize) {
+    let (mut old_iter, mut new_iter) = (baseline.iter(), current.iter());
+    let (mut old, mut new) = (old_iter.next(), new_iter.next());
+    let (mut added, mut removed) = (0, 0);
+    // Walk both sorted maps once. Only a shared target can share declarations.
+    while let (Some((old_path, old_owners)), Some((new_path, new_owners))) = (old, new) {
+        match old_path.cmp(new_path) {
+            std::cmp::Ordering::Less => {
+                removed += old_owners.len();
+                old = old_iter.next();
+            }
+            std::cmp::Ordering::Greater => {
+                added += new_owners.len();
+                new = new_iter.next();
+            }
+            std::cmp::Ordering::Equal => {
+                let shared = new_owners.intersection(old_owners).count();
+                removed += old_owners.len() - shared;
+                added += new_owners.len() - shared;
+                old = old_iter.next();
+                new = new_iter.next();
+            }
+        }
+    }
+    removed += old
+        .into_iter()
+        .chain(old_iter)
+        .map(|(_, owners)| owners.len())
+        .sum::<usize>();
+    added += new
+        .into_iter()
+        .chain(new_iter)
+        .map(|(_, owners)| owners.len())
+        .sum::<usize>();
+    (added, removed)
+}
+
 fn comparison(
     out: &mut String,
     baseline: &Plan,
@@ -277,16 +314,7 @@ fn comparison(
         }
     }
     new.extend(following.map(|(&(kind, target), _)| (kind, target)));
-    let shared: usize = current
-        .iter()
-        .map(|(p, set)| {
-            baseline
-                .get(p)
-                .map_or(0, |old| set.intersection(old).count())
-        })
-        .sum();
-    let added = current.values().map(BTreeSet::len).sum::<usize>() - shared;
-    let removed = baseline.values().map(BTreeSet::len).sum::<usize>() - shared;
+    let (added, removed) = declaration_delta(baseline, current);
     let equal = added == 0 && removed == 0;
     out.push_str(",\"comparison\":{\"new\":");
     write_array(out, new, write_descriptor);
@@ -489,5 +517,59 @@ mod ancestor_tests {
         let small = plan.into_iter().take(12).collect();
         assert!(!use_ancestor_index(&small));
         assert!(conflict_groups(&small) == oracle(&small));
+    }
+}
+
+#[cfg(test)]
+mod declaration_tests {
+    use super::*;
+
+    fn fixture(mask: u32) -> Plan {
+        let mut plan = Plan::new();
+        for (i, path) in ["/a", "/b", "/c", "/d"].iter().enumerate() {
+            let choice = (mask >> (i * 3)) & 7;
+            if choice == 0 {
+                continue;
+            }
+            let owners = ["old", "new"]
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| choice & (1 << i) != 0)
+                .map(|(_, name)| (*name).to_owned())
+                .collect();
+            plan.insert((*path).to_owned(), owners);
+        }
+        plan
+    }
+
+    fn flattened(plan: &Plan) -> BTreeSet<(&str, &str)> {
+        plan.iter()
+            .flat_map(|(path, owners)| {
+                owners
+                    .iter()
+                    .map(move |owner| (path.as_str(), owner.as_str()))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sorted_delta_matches_direct_set_difference_for_both_orders() {
+        let mut seed = 21u32;
+        for i in 0..4096 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let old = fixture(i);
+            let new = fixture(seed >> 9);
+            for (old, new) in [(&old, &new), (&new, &old)] {
+                let old_flat = flattened(old);
+                let new_flat = flattened(new);
+                assert_eq!(
+                    declaration_delta(old, new),
+                    (
+                        new_flat.difference(&old_flat).count(),
+                        old_flat.difference(&new_flat).count()
+                    )
+                );
+            }
+        }
     }
 }

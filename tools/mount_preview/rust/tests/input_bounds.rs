@@ -5,10 +5,12 @@ use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const EMPTY: &[u8] = br#"{"schema":1,"operations":[]}"#;
 const BOOT: &str = "fixture-boundary";
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture(PathBuf);
 
@@ -18,8 +20,11 @@ impl Fixture {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("kasumi-bounds-{}-{nonce}", std::process::id()));
+        let index = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "kasumi-bounds-{}-{nonce}-{index}",
+            std::process::id()
+        ));
         DirBuilder::new().mode(0o700).create(&root).unwrap();
         Self(root)
     }
