@@ -49,11 +49,11 @@ fn read_busybox(path: &Path) -> Result<Vec<u8>, &'static str> {
     Ok(raw)
 }
 
-fn append_entry(
+fn append_header(
     cpio: &mut Vec<u8>,
     name: &str,
     mode: u32,
-    data: &[u8],
+    data_len: usize,
     inode: usize,
     rdev: (u32, u32),
 ) {
@@ -64,7 +64,7 @@ fn append_entry(
         0,
         1,
         0,
-        data.len() as u32,
+        data_len as u32,
         0,
         0,
         rdev.0,
@@ -79,12 +79,11 @@ fn append_entry(
     cpio.extend_from_slice(header.as_bytes());
     cpio.extend_from_slice(name.as_bytes());
     cpio.push(0);
-    cpio.resize((cpio.len() + 3) & !3, 0);
-    cpio.extend_from_slice(data);
-    cpio.resize((cpio.len() + 3) & !3, 0);
+    let header_len = header.len() + name.len() + 1;
+    cpio.resize(cpio.len() + ((4 - (header_len & 3)) & 3), 0);
 }
 
-fn archive(busybox: &[u8]) -> Vec<u8> {
+fn archive_envelope(busybox: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let entries = [
         ("bin", 0o040755, &b""[..], (0, 0)),
         ("dev", 0o040755, &b""[..], (0, 0)),
@@ -95,11 +94,22 @@ fn archive(busybox: &[u8]) -> Vec<u8> {
         ("init", 0o100755, INIT, (0, 0)),
         ("TRAILER!!!", 0, &b""[..], (0, 0)),
     ];
-    let mut cpio = Vec::with_capacity(busybox.len() + 2048);
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    let mut envelope = &mut before;
     for (index, (name, mode, data, rdev)) in entries.into_iter().enumerate() {
-        append_entry(&mut cpio, name, mode, data, index + 1, rdev);
+        append_header(envelope, name, mode, data.len(), index + 1, rdev);
+        if name == "bin/busybox" {
+            // The validated payload stays in its original buffer. Its padding
+            // comes first in the suffix, whose next header is then aligned.
+            envelope = &mut after;
+            envelope.resize((4 - (data.len() & 3)) & 3, 0);
+        } else {
+            envelope.extend_from_slice(data);
+            let padding = (4 - (data.len() & 3)) & 3;
+            envelope.resize(envelope.len() + padding, 0);
+        }
     }
-    cpio
+    (before, after)
 }
 
 const fn crc_table() -> [u32; 256] {
@@ -122,36 +132,53 @@ const fn crc_table() -> [u32; 256] {
     table
 }
 
-fn crc32(raw: &[u8]) -> u32 {
+fn crc32_update(state: u32, raw: &[u8]) -> u32 {
     const TABLE: [u32; 256] = crc_table();
-    !raw.iter().fold(!0_u32, |crc, byte| {
+    raw.iter().fold(state, |crc, byte| {
         (crc >> 8) ^ TABLE[((crc as u8) ^ byte) as usize]
     })
 }
 
-fn gzip_stored(raw: &[u8], mut out: impl Write) -> io::Result<()> {
-    // Deterministic gzip with RFC 1951 stored (uncompressed) DEFLATE blocks.
-    // Retain the previous wire codec without an executable/dependency bridge.
+fn gzip_stored(parts: &[&[u8]], mut out: impl Write) -> io::Result<()> {
+    // Chunk the concatenation, not each slice, to keep the old wire bytes.
+    let size: usize = parts.iter().map(|part| part.len()).sum();
+    let mut remaining = size;
+    let mut spans = parts.iter().copied().filter(|span| !span.is_empty());
+    let mut span = spans.next().unwrap_or_default();
+    let mut crc = !0u32;
     out.write_all(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255])?;
-    let mut chunks = raw.chunks(u16::MAX as usize).peekable();
-    if chunks.peek().is_none() {
-        out.write_all(&[1, 0, 0, 255, 255])?;
-    }
-    while let Some(chunk) = chunks.next() {
-        let len = chunk.len() as u16;
-        out.write_all(&[u8::from(chunks.peek().is_none())])?;
+    loop {
+        let mut pending = remaining.min(usize::from(u16::MAX));
+        let len = pending as u16;
+        remaining -= pending;
+        out.write_all(&[u8::from(remaining == 0)])?;
         out.write_all(&len.to_le_bytes())?;
         out.write_all(&(!len).to_le_bytes())?;
-        out.write_all(chunk)?;
+        while pending != 0 {
+            if span.is_empty() {
+                span = spans.next().expect("known archive size");
+            }
+            let piece_len = pending.min(span.len());
+            let (piece, rest) = span.split_at(piece_len);
+            out.write_all(piece)?;
+            crc = crc32_update(crc, piece);
+            span = rest;
+            pending -= piece_len;
+        }
+        if remaining == 0 {
+            break;
+        }
     }
-    out.write_all(&crc32(raw).to_le_bytes())?;
-    out.write_all(&(raw.len() as u32).to_le_bytes())?;
+    out.write_all(&(!crc).to_le_bytes())?;
+    out.write_all(&(size as u32).to_le_bytes())?;
     out.flush()
 }
 
 pub fn build_file(path: &Path, out: impl Write) -> Result<(), &'static str> {
-    let cpio = archive(&read_busybox(path)?);
-    gzip_stored(&cpio, out).map_err(|_| "Cannot write the stock fixture archive.")
+    let busybox = read_busybox(path)?;
+    let (before, after) = archive_envelope(&busybox);
+    gzip_stored(&[&before, &busybox, &after], out)
+        .map_err(|_| "Cannot write the stock fixture archive.")
 }
 
 #[cfg(test)]
@@ -159,7 +186,28 @@ mod tests {
     use super::*;
     #[test]
     fn crc_check_vector() {
-        assert_eq!(crc32(b""), 0);
-        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+        assert_eq!(!crc32_update(!0, b""), 0);
+        assert_eq!(!crc32_update(!0, b"123456789"), 0xcbf4_3926);
+    }
+
+    #[test]
+    fn spans_do_not_change_gzip_blocks_or_trailer() {
+        let bytes: Vec<_> = (0..=255)
+            .cycle()
+            .take(2 * usize::from(u16::MAX) + 1)
+            .collect();
+        for len in [0, 1, 65_534, 65_535, 65_536, 131_070, 131_071] {
+            let mut wire = Vec::new();
+            gzip_stored(&[&bytes[..len]], &mut wire).unwrap();
+            for cut in [0, len / 2, len.saturating_sub(1), len] {
+                let mut split = Vec::new();
+                gzip_stored(
+                    &[&[], &bytes[..cut], &[], &bytes[cut..len], &[]],
+                    &mut split,
+                )
+                .unwrap();
+                assert_eq!(wire, split, "len={len}, cut={cut}");
+            }
+        }
     }
 }
