@@ -209,28 +209,48 @@ pub fn array(items: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", items.into_iter().collect::<Vec<_>>().join(","))
 }
 
-fn modules(owners: &BTreeSet<String>) -> String {
-    array(owners.iter().map(|owner| quote(owner)))
+fn write_array<T>(
+    out: &mut String,
+    values: impl IntoIterator<Item = T>,
+    mut emit: impl FnMut(&mut String, T),
+) {
+    out.push('[');
+    for (index, value) in values.into_iter().enumerate() {
+        if index != 0 {
+            out.push(',');
+        }
+        emit(out, value);
+    }
+    out.push(']');
 }
 
-fn row(target: &str, owners: &BTreeSet<String>) -> String {
-    format!(
-        "{{\"target\":{},\"modules\":{}}}",
-        quote(target),
-        modules(owners)
-    )
+fn write_modules(out: &mut String, owners: &BTreeSet<String>) {
+    write_array(out, owners, |out, owner| write_quoted(out, owner));
 }
 
-fn descriptor(kind: &str, target: &str) -> String {
-    format!("{{\"kind\":{},\"target\":{}}}", quote(kind), quote(target))
+fn write_row(out: &mut String, target: &str, owners: &BTreeSet<String>) {
+    out.push_str("{\"target\":");
+    write_quoted(out, target);
+    out.push_str(",\"modules\":");
+    write_modules(out, owners);
+    out.push('}');
+}
+
+fn write_descriptor(out: &mut String, (kind, target): (&str, &str)) {
+    out.push_str("{\"kind\":");
+    write_quoted(out, kind);
+    out.push_str(",\"target\":");
+    write_quoted(out, target);
+    out.push('}');
 }
 
 fn comparison(
+    out: &mut String,
     baseline: &Plan,
     current: &Plan,
     groups: &Groups<'_>,
     regressions: bool,
-) -> (String, bool) {
+) -> bool {
     let old = conflict_groups(baseline);
     let mut new = Vec::new();
     let mut resolved = Vec::new();
@@ -239,23 +259,24 @@ fn comparison(
     // Both maps are sorted by (kind, target). Merge their iterators instead
     // of allocating a union of keys and looking each key up again.
     let mut following = groups.iter().peekable();
-    for (key @ (kind, target), before) in &old {
+    for (key, before) in &old {
+        let (kind, target) = *key;
         while matches!(following.peek(), Some((after_key, _)) if *after_key < key) {
             let (&(kind, target), _) = following.next().expect("peeked group");
-            new.push(descriptor(kind, target));
+            new.push((kind, target));
         }
         if matches!(following.peek(), Some((after_key, _)) if *after_key == key) {
             let (_, after) = following.next().expect("peeked matching group");
             if before == after {
                 unchanged += 1;
             } else {
-                changed.push(descriptor(kind, target));
+                changed.push((kind, target));
             }
         } else {
-            resolved.push(descriptor(kind, target));
+            resolved.push((kind, target));
         }
     }
-    new.extend(following.map(|(&(kind, target), _)| descriptor(kind, target)));
+    new.extend(following.map(|(&(kind, target), _)| (kind, target)));
     let shared: usize = current
         .iter()
         .map(|(p, set)| {
@@ -267,7 +288,13 @@ fn comparison(
     let added = current.values().map(BTreeSet::len).sum::<usize>() - shared;
     let removed = baseline.values().map(BTreeSet::len).sum::<usize>() - shared;
     let equal = added == 0 && removed == 0;
-    let mut out = format!(",\"comparison\":{{\"new\":{},\"resolved\":{},\"changed\":{},\"unchanged\":{unchanged}}},\"declaration_delta\":{{\"added\":{added},\"removed\":{removed},\"equal\":{equal}}}", array(new), array(resolved), array(changed));
+    out.push_str(",\"comparison\":{\"new\":");
+    write_array(out, new, write_descriptor);
+    out.push_str(",\"resolved\":");
+    write_array(out, resolved, write_descriptor);
+    out.push_str(",\"changed\":");
+    write_array(out, changed, write_descriptor);
+    write!(out, ",\"unchanged\":{unchanged}}},\"declaration_delta\":{{\"added\":{added},\"removed\":{removed},\"equal\":{equal}}}").unwrap();
     let mut has_regression = false;
     if regressions {
         let absent = |path: &str, owners: &BTreeSet<String>| {
@@ -283,14 +310,15 @@ fn comparison(
                     .any(|(child, owners)| absent(child, owners))
             {
                 has_regression = true;
-                Some(descriptor(kind, path))
+                Some((kind, path))
             } else {
                 None
             }
         });
-        write!(out, ",\"regressions\":{}", array(list)).unwrap();
+        out.push_str(",\"regressions\":");
+        write_array(out, list, write_descriptor);
     }
-    (out, has_regression)
+    has_regression
 }
 
 pub fn report(plan: &Plan, baseline: Option<&Plan>, fail_on_regression: bool) -> (String, bool) {
@@ -300,32 +328,49 @@ pub fn report(plan: &Plan, baseline: Option<&Plan>, fail_on_regression: bool) ->
     } else {
         "conflicts_found"
     };
-    let exact = array(
-        groups
-            .iter()
-            .filter(|((kind, _), _)| *kind == "exact")
-            .map(|((_, path), g)| row(path, g.owners)),
-    );
-    let ancestors = array(
-        groups
-            .iter()
-            .filter(|((kind, _), _)| *kind == "file_ancestor")
-            .map(|((_, path), g)| {
-                format!(
-                    "{{\"ancestor\":{},\"ancestor_modules\":{},\"descendants\":{}}}",
-                    quote(path),
-                    modules(g.owners),
-                    array(g.children.iter().map(|(child, owners)| row(child, owners)))
-                )
-            }),
-    );
-    let (extra, regression) = baseline.map_or_else(
-        || (String::new(), false),
-        |old| comparison(old, plan, &groups, fail_on_regression),
-    );
     let operations = plan.values().map(BTreeSet::len).sum::<usize>();
-    (format!("{{\"schema\":1,\"status\":\"{verdict}\",\"operation_count\":{operations},\"exact_conflicts\":{exact},\"file_ancestor_conflicts\":{ancestors},\"live_mounts\":\"not_inspected\",\"plan_semantic_sha256\":\"{}\"{extra}}}", fingerprint(plan)),
-        if fail_on_regression { regression } else { !groups.is_empty() })
+    let mut out = format!("{{\"schema\":1,\"status\":\"{verdict}\",\"operation_count\":{operations},\"exact_conflicts\":");
+    write_array(
+        &mut out,
+        groups.iter().filter(|((kind, _), _)| *kind == "exact"),
+        |out, ((_, path), g)| write_row(out, path, g.owners),
+    );
+    out.push_str(",\"file_ancestor_conflicts\":");
+    write_array(
+        &mut out,
+        groups
+            .iter()
+            .filter(|((kind, _), _)| *kind == "file_ancestor"),
+        |out, ((_, path), g)| {
+            out.push_str("{\"ancestor\":");
+            write_quoted(out, path);
+            out.push_str(",\"ancestor_modules\":");
+            write_modules(out, g.owners);
+            out.push_str(",\"descendants\":");
+            write_array(out, &g.children, |out, (child, owners)| {
+                write_row(out, child, owners)
+            });
+            out.push('}');
+        },
+    );
+    write!(
+        out,
+        ",\"live_mounts\":\"not_inspected\",\"plan_semantic_sha256\":\"{}\"",
+        fingerprint(plan)
+    )
+    .unwrap();
+    let regression = baseline.map_or(false, |old| {
+        comparison(&mut out, old, plan, &groups, fail_on_regression)
+    });
+    out.push('}');
+    (
+        out,
+        if fail_on_regression {
+            regression
+        } else {
+            !groups.is_empty()
+        },
+    )
 }
 
 fn bounded(input: impl Read, error: &'static str) -> Result<Vec<u8>> {
