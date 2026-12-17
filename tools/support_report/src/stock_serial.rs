@@ -22,33 +22,41 @@ struct Witness {
     fault: bool,
 }
 
+fn fold_fault_char(c: char) -> char {
+    // Keep the Unicode equivalents accepted by the original ASCII regex.
+    match c {
+        'İ' | 'ı' => 'i',
+        'ſ' => 's',
+        'K' => 'k',
+        c => c.to_ascii_lowercase(),
+    }
+}
+
 fn has_fault(output: &str) -> bool {
-    // Python's Unicode case-insensitive ASCII-regex matching includes these
-    // single-character equivalents; it does not expand full case folds.
-    let folded: String = output
-        .chars()
-        .map(|c| match c {
-            'İ' | 'ı' => 'i',
-            'ſ' => 's',
-            'K' => 'k',
-            c => c.to_ascii_lowercase(),
-        })
-        .collect();
-    let literals = [
-        "kernel panic",
-        "unable to handle kernel",
-        "bug:",
-        "kasan:",
-        "ubsan:",
-        "cfi failure",
-    ];
-    literals.iter().any(|literal| folded.contains(literal))
-        || folded.match_indices("oops:").any(|(pos, _)| {
-            !folded[..pos]
-                .chars()
-                .next_back()
-                .map_or(false, |c| c.is_alphanumeric() || c == '_')
-        })
+    let mut previous = None;
+    let mut chars = output.chars();
+    while let Some(raw) = chars.next() {
+        let head = fold_fault_char(raw);
+        // Compare only at candidate starts. No lowercased copy of the log is needed.
+        let candidates: &[&str] = match head {
+            'k' => &["ernel panic", "asan:"],
+            'u' => &["nable to handle kernel", "bsan:"],
+            'b' => &["ug:"],
+            'c' => &["fi failure"],
+            'o' if !previous.map_or(false, |c: char| c.is_alphanumeric() || c == '_') => &["ops:"],
+            _ => &[],
+        };
+        if candidates.iter().any(|suffix| {
+            let mut rest = chars.clone();
+            suffix
+                .bytes()
+                .all(|wanted| rest.next().map(fold_fault_char) == Some(char::from(wanted)))
+        }) {
+            return true;
+        }
+        previous = Some(head);
+    }
+    false
 }
 
 fn witness(output: &str) -> Witness {
@@ -213,5 +221,72 @@ mod tests {
         assert!(has_fault("note: OOPS:"));
         assert!(!has_fault("note: xOops:"));
         assert!(has_fault("Kernel panıc"));
+    }
+    fn reference_fault(output: &str) -> bool {
+        // Python's Unicode case-insensitive ASCII-regex matching includes these
+        // single-character equivalents; it does not expand full case folds.
+        let folded: String = output
+            .chars()
+            .map(|c| match c {
+                'İ' | 'ı' => 'i',
+                'ſ' => 's',
+                'K' => 'k',
+                c => c.to_ascii_lowercase(),
+            })
+            .collect();
+        let literals = [
+            "kernel panic",
+            "unable to handle kernel",
+            "bug:",
+            "kasan:",
+            "ubsan:",
+            "cfi failure",
+        ];
+        literals.iter().any(|literal| folded.contains(literal))
+            || folded.match_indices("oops:").any(|(pos, _)| {
+                !folded[..pos]
+                    .chars()
+                    .next_back()
+                    .map_or(false, |c| c.is_alphanumeric() || c == '_')
+            })
+    }
+
+    #[test]
+    fn allocation_free_fault_scan_matches_folded_reference() {
+        let markers = [
+            "Kernel panic",
+            "unable to handle kernel",
+            "BUG:",
+            "kasan:",
+            "ubSan:",
+            "CFI failure",
+            "OoPS:",
+            "Kernel PANİC",
+            "kaſan:",
+            "Oopſ:",
+            "CFı faİlure",
+            "kernel\npanic",
+            "KERnel pani",
+            "Oop",
+            "oops",
+            "bu",
+            "unabl",
+            "Kß",
+        ];
+        let neighbors = [
+            "", ".", "_", "x", "猫", "é", "K", "\u{301}", "²", "🐈", "\n", "\0",
+        ];
+        for marker in markers {
+            for left in neighbors {
+                for right in neighbors {
+                    let text = format!("{left}{marker}{right}");
+                    assert_eq!(has_fault(&text), reference_fault(&text), "{text:?}");
+                }
+            }
+        }
+        let no_fault = "initializing buffer, clock ✅ ı\nOop no colon\n".repeat(4096);
+        for text in [no_fault.clone(), no_fault + "Kernel panic"] {
+            assert_eq!(has_fault(&text), reference_fault(&text));
+        }
     }
 }
