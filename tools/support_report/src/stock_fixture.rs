@@ -132,10 +132,41 @@ const fn crc_table() -> [u32; 256] {
     table
 }
 
-fn crc32_update(state: u32, raw: &[u8]) -> u32 {
-    const TABLE: [u32; 256] = crc_table();
-    raw.iter().fold(state, |crc, byte| {
-        (crc >> 8) ^ TABLE[((crc as u8) ^ byte) as usize]
+// Eight lookup lanes remove the byte-by-byte dependency chain for large
+// stored gzip blocks. The first table still handles the final short block.
+const fn crc_tables() -> [[u32; 256]; 8] {
+    let mut tables = [[0; 256]; 8];
+    tables[0] = crc_table();
+    let mut lane = 1;
+    while lane < 8 {
+        let mut index = 0;
+        while index < 256 {
+            let prev = tables[lane - 1][index];
+            tables[lane][index] = (prev >> 8) ^ tables[0][(prev & 255) as usize];
+            index += 1;
+        }
+        lane += 1;
+    }
+    tables
+}
+
+fn crc32_update(mut state: u32, raw: &[u8]) -> u32 {
+    const T: [[u32; 256]; 8] = crc_tables();
+    let mut bytes = raw.chunks_exact(8);
+    for block in &mut bytes {
+        let start =
+            (state ^ u32::from_le_bytes([block[0], block[1], block[2], block[3]])).to_le_bytes();
+        state = T[7][usize::from(start[0])]
+            ^ T[6][usize::from(start[1])]
+            ^ T[5][usize::from(start[2])]
+            ^ T[4][usize::from(start[3])]
+            ^ T[3][usize::from(block[4])]
+            ^ T[2][usize::from(block[5])]
+            ^ T[1][usize::from(block[6])]
+            ^ T[0][usize::from(block[7])];
+    }
+    bytes.remainder().iter().fold(state, |crc, byte| {
+        (crc >> 8) ^ T[0][((crc as u8) ^ byte) as usize]
     })
 }
 
@@ -183,6 +214,36 @@ pub fn build_file(path: &Path, out: impl Write) -> Result<(), &'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn slicing_crc_matches_the_bitwise_reference_across_any_split() {
+        fn reference(mut crc: u32, input: &[u8]) -> u32 {
+            for &byte in input {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = (crc >> 1) ^ (0xedb8_8320 * (crc & 1));
+                }
+            }
+            crc
+        }
+        let data: Vec<_> = (0..=257u32)
+            .map(|i| (i.wrapping_mul(0x1fe15e35) >> 9) as u8)
+            .collect();
+        for initial in [0, !0, 0x1234_5678] {
+            for end in 0..=data.len() {
+                let bytes = &data[..end];
+                let expected = reference(initial, bytes);
+                assert_eq!(crc32_update(initial, bytes), expected);
+                for split in 0..=end {
+                    let (prefix, suffix) = bytes.split_at(split);
+                    assert_eq!(
+                        crc32_update(crc32_update(initial, prefix), suffix),
+                        expected
+                    );
+                }
+            }
+        }
+    }
+
     use super::*;
     #[test]
     fn crc_check_vector() {
