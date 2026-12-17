@@ -121,9 +121,8 @@ in the JSON. This is stock guest evidence only, not a Kasumi runtime verdict.
 To run the serial-parity and mocked stock-launcher tests without booting QEMU:
 
 ```sh
-cargo build --locked --offline --manifest-path tools/support_report/Cargo.toml --bin kasumi-qemu-serial
-KASUMI_QEMU_SERIAL_BIN="$PWD/tools/support_report/target/debug/kasumi-qemu-serial" \
-  python3 -m unittest discover -s tools/qemu_smoke -p 'test_rust_serial_cli.py'
+cargo test --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --test stock_serial_cli --test stock_launcher
 ```
 
 ### Stock fixture archive in Rust
