@@ -107,6 +107,13 @@ new run can include the missed commits. If a multipart Telegram post fails
 partway through, a later run may repeat the already delivered parts rather
 than silently omitting commits.
 
+To verify the timing summary with synthetic saved reports, without Python or QEMU:
+
+```sh
+cargo test --locked --offline --manifest-path tools/support_report/Cargo.toml \
+  --test stock_timing_cli
+```
+
 ### Stock serial analysis in Rust
 
 The native launcher uses the same Rust library as the independent
