@@ -172,11 +172,16 @@ ABI compatibility, or release authenticity. The version-1 JSON includes
 
 Create one JSON map of every supported KMI label to its exact 40-character
 lowercase kernel source commit. Obtain the revisions from the actual build
-inputs, not from the ZIP filename. Generate a manifest and sign its exact bytes
-with a separately maintained Ed25519 release key (OpenSSL 3):
+inputs, not from the ZIP filename. The Rust creator directly hashes the package
+and writes the same canonical schema 1 or 2 manifest. It does not sign, inspect
+ZIP members, or load anything. Sign the exact bytes with a separately maintained
+Ed25519 release key (OpenSSL 3):
 
 ```sh
-python3 tools/kmi_preflight/release_manifest.py create release.zip \
+rust_tools=tools/mount_preview/rust
+cargo build --locked --release --manifest-path "$rust_tools/Cargo.toml" \
+  --bin kasumi-release-manifest-create
+"$rust_tools/target/release/kasumi-release-manifest-create" release.zip \
   --source-commit "$SOURCE_COMMIT" --kernel-revisions kernels.json > release.manifest.json
 openssl pkeyutl -sign -rawin -inkey "$RELEASE_PRIVATE_KEY" \
   -in release.manifest.json -out release.manifest.sig
