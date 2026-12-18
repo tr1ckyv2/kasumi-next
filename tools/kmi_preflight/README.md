@@ -130,12 +130,9 @@ Run it from the repository root, or select a local checkout with `--root`.
 The Python comparison implementation is test-only.
 It does not run a build or establish kernel compatibility.
 
-To test the Rust audit CLI against the previous implementation and drift/error
-fixtures:
+To run the native CLI tests for drift, malformed sources and read-only output:
 ```sh
-cargo build --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml
-python3 tools/kmi_preflight/test_rust_matrix_cli.py \
-  tools/kmi_preflight/device_label/target/debug/kasumi-kmi-audit
+cargo test --locked --offline --manifest-path tools/kmi_preflight/device_label/Cargo.toml --test matrix_cli
 ```
 
 ## Check a kernel label without a ZIP
