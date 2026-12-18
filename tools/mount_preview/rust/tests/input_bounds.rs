@@ -185,3 +185,89 @@ fn observations_require_their_own_byte_and_json_limits() {
         assert!(!error.contains("PRIVATE"));
     }
 }
+
+fn preview_comparison(plan: &[u8], baseline: &std::path::Path, strict: bool) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kasumi-mount-preview"));
+    command.env("PATH", "").arg("--baseline").arg(baseline);
+    if strict {
+        command.arg("--fail-on-regression");
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(plan).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn preview_identifies_which_input_failed_and_rejects_non_regular_baselines() {
+    let fixture = Fixture::new();
+    let baseline = fixture.0.join("PRIVATE_BASELINE.json");
+    for (old, current, stage) in [
+        (&b"{}"[..], &b"{}"[..], "baseline"),
+        (EMPTY, &b"{}"[..], "current"),
+    ] {
+        fs::write(&baseline, old).unwrap();
+        let result = preview_comparison(current, &baseline, true);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stderr.is_empty());
+        let json = String::from_utf8(result.stdout).unwrap();
+        assert!(json.contains(r#""status":"invalid_plan""#), "{json}");
+        assert!(json.contains(&format!(r#""input":"{stage}""#)), "{json}");
+        assert!(!json.contains("PRIVATE"), "{json}");
+        assert_eq!(fs::read(&baseline).unwrap(), old);
+    }
+    let result = preview_comparison(EMPTY, &fixture.0, false);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stderr.is_empty());
+    let json = String::from_utf8(result.stdout).unwrap();
+    assert!(json.contains(r#""input":"baseline""#), "{json}");
+    assert!(!json.contains("PRIVATE"), "{json}");
+}
+
+#[test]
+fn preview_cli_strict_mode_keeps_unchanged_and_resolved_conflicts_nonfatal() {
+    let fixture = Fixture::new();
+    let baseline = fixture.0.join("baseline.json");
+    let cases: &[(&[u8], &[u8], bool, &str)] = &[
+        (EMPTY, EMPTY, false, r#""regressions":[]"#),
+        (
+            EMPTY,
+            br#"{"schema":1,"operations":[{"module":"a","target":"/fixture"},{"module":"b","target":"/fixture"}]}"#,
+            true,
+            r#""regressions":[{"kind":"exact","target":"/fixture"}]"#,
+        ),
+    ];
+    let conflict = cases[1].1;
+    for (old, current, strict_fails, field) in cases.iter().copied().chain([
+        (conflict, conflict, false, r#""regressions":[]"#),
+        (conflict, EMPTY, false, r#""regressions":[]"#),
+    ]) {
+        fs::write(&baseline, old).unwrap();
+        for strict in [false, true] {
+            let result = preview_comparison(current, &baseline, strict);
+            let expected = if strict {
+                strict_fails
+            } else {
+                current == conflict
+            };
+            assert_eq!(
+                result.status.code(),
+                Some(i32::from(expected)),
+                "{result:?}"
+            );
+            assert!(result.stderr.is_empty());
+            let json = String::from_utf8(result.stdout).unwrap();
+            if strict {
+                assert!(json.contains(field), "{json}");
+            } else {
+                assert!(!json.contains(r#""regressions":"#), "{json}");
+            }
+            assert!(json.contains(r#""live_mounts":"not_inspected""#), "{json}");
+        }
+        assert_eq!(fs::read(&baseline).unwrap(), old);
+    }
+}
